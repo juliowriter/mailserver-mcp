@@ -26,6 +26,8 @@ Adds "Connect an AI agent" to the account menu. When messages wait for approval,
    { "plugin": { "url": "https://mcp.example.com", "key_file": "/etc/mailserver-mcp/webmail.key" } }
    ```
 
+   The address must use `https://`. Only a gateway on the same machine, such as `http://127.0.0.1:8090`, may do without it, because the plugin sends the shared key there.
+
    Then add `mailserver-mcp` to `enabled_list` under `[plugins]` in `application.ini`.
 
 The key reveals how many messages are waiting for any mailbox, and nothing else.

@@ -68,7 +68,7 @@ Back up `data_dir`, or use `backup` for the database. Keep `server.key` somewher
 
 ## Logs
 
-The service writes JSON lines to the journal, one for each tool call, with user, agent, tool, folder, message count and result. Passwords, tokens, subjects and message text are never logged. For repeated failed sign-ins the packages include a fail2ban filter and a jail, which is off until you enable it in `/etc/fail2ban/jail.d/mailserver-mcp.conf`.
+The service writes JSON lines to the journal, one for each tool call, with user, agent, tool, folder, message count and result. Passwords, tokens, subjects and message text are never logged. The gateway limits failed sign-ins by itself. For blocking repeat offenders at the firewall as well, the packages include a fail2ban filter and a jail, which is off until you enable it in `/etc/fail2ban/jail.d/mailserver-mcp.conf`.
 
 ## Checking a download
 

@@ -71,3 +71,4 @@ jobs:
           args: release --snapshot --clean --skip=sign,sbom
       - run: packaging/test.sh
       - run: find plugins -name '*.php' -exec php -l {} +
+      - run: php test/plugin/address.php

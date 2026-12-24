@@ -4,6 +4,14 @@ Log of key design decisions and their rationale. Add new entries at the top.
 
 ---
 
+## 2026-12 — A Retired Token Ends Access
+
+After a retry, two pairs of tokens exist. Deleting the first pair would be simpler, but if a thief made the retry, the real app would lose its access and the thief would keep it. So the pair that isn't used is retired instead, and its use ends the grant.
+
+## 2026-12 — Known Networks Have Their Own Limit
+
+Shared sign-in limits protect the gateway from being blocked by the mail server, but let strangers lock people out. A network is remembered only together with one mailbox: otherwise anyone with a valid mailbox could skip the limit while guessing others. `/token` has no limit, because tokens can't be guessed and users of one AI provider share its addresses.
+
 ## 2026-12 — Passwords Belong to One Mail Server
 
 Once admins could change mail servers in the dashboard, a changed host could have collected stored passwords. The server's fingerprint is therefore part of the encryption, not only a comparison that some code path might forget. The price: everyone connects their agents again when a host changes.
