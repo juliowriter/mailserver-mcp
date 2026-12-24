@@ -363,7 +363,7 @@ func summary(m *imapclient.FetchMessageBuffer, folder string, validity uint32) m
 		}
 	}
 	if m.BodyStructure != nil {
-		_, files := layout(m.BodyStructure)
+		files := attachments(m.BodyStructure)
 		s.HasAttachments = len(files) > 0
 	}
 	return s
@@ -393,8 +393,65 @@ func partID(path []int) string {
 	return strings.Join(s, ".")
 }
 
-// layout finds the readable text parts and the attachments of a message.
-func layout(bs goimap.BodyStructure) (texts []textPart, files []mail.Attachment) {
+func isText(sp *goimap.BodyStructureSinglePart) bool {
+	typ := sp.MediaType()
+	d := sp.Disposition()
+	return (typ == "text/plain" || typ == "text/html") && (d == nil || !strings.EqualFold(d.Value, "attachment")) && sp.Filename() == ""
+}
+
+// block is a piece of text that a mail app shows. fallback is what an app
+// without HTML would show in its place.
+type block struct {
+	parts, fallback []textPart
+}
+
+// shown returns the texts a person sees. Of alternative versions, that is the
+// HTML one: a sender could put something else into the plain one.
+func shown(bs goimap.BodyStructure, path []int) (out []block) {
+	switch b := bs.(type) {
+	case *goimap.BodyStructureSinglePart:
+		if len(path) == 0 {
+			path = []int{1}
+		}
+		if isText(b) {
+			return []block{{parts: []textPart{{path: path, encoding: b.Encoding, charset: b.Params["charset"], html: b.MediaType() == "text/html"}}}}
+		}
+	case *goimap.BodyStructureMultiPart:
+		var versions [][]textPart
+		best := -1
+		for i, c := range b.Children {
+			sub := shown(c, append(slices.Clone(path), i+1))
+			if !strings.EqualFold(b.Subtype, "alternative") {
+				out = append(out, sub...)
+				continue
+			}
+			var all []textPart
+			for _, x := range sub {
+				all = append(all, x.parts...)
+			}
+			if len(all) == 0 {
+				continue
+			}
+			versions = append(versions, all)
+			if best < 0 || slices.ContainsFunc(all, func(t textPart) bool { return t.html }) {
+				best = len(versions) - 1
+			}
+		}
+		if best >= 0 {
+			one := block{parts: versions[best]}
+			for i, v := range versions {
+				if i != best {
+					one.fallback = append(one.fallback, v...)
+				}
+			}
+			out = append(out, one)
+		}
+	}
+	return out
+}
+
+// attachments lists the other parts of a message.
+func attachments(bs goimap.BodyStructure) (files []mail.Attachment) {
 	bs.Walk(func(path []int, part goimap.BodyStructure) bool {
 		sp, ok := part.(*goimap.BodyStructureSinglePart)
 		if !ok {
@@ -402,13 +459,8 @@ func layout(bs goimap.BodyStructure) (texts []textPart, files []mail.Attachment)
 		}
 		path = slices.Clone(path)
 		typ := sp.MediaType()
-		disp := ""
-		if d := sp.Disposition(); d != nil {
-			disp = strings.ToLower(d.Value)
-		}
 		name := sp.Filename()
-		if (typ == "text/plain" || typ == "text/html") && disp != "attachment" && name == "" {
-			texts = append(texts, textPart{path: path, encoding: sp.Encoding, charset: sp.Params["charset"], html: typ == "text/html"})
+		if isText(sp) {
 			return true
 		}
 		size := int64(sp.Size)
@@ -424,7 +476,7 @@ func layout(bs goimap.BodyStructure) (texts []textPart, files []mail.Attachment)
 		files = append(files, mail.Attachment{PartID: partID(path), Filename: mime.SafeFilename(name), Type: mime.CleanText(typ), Size: size})
 		return true
 	})
-	return texts, files
+	return files
 }
 
 func fetchOne(c *imapclient.Client, uid uint32, opts *goimap.FetchOptions) (*imapclient.FetchMessageBuffer, error) {
@@ -491,29 +543,37 @@ func (b *Box) Message(ctx context.Context, ref mail.Ref) (out *mail.Message, err
 		if m.BodyStructure == nil {
 			return nil
 		}
-		var texts []textPart
-		texts, out.Attachments = layout(m.BodyStructure)
-		// Plain text first; HTML only when there is no readable plain text.
-		for _, html := range []bool{false, true} {
-			var parts []string
-			for _, t := range texts {
-				if t.html != html || len(parts) >= 20 {
-					continue
+		out.Attachments = attachments(m.BodyStructure)
+		left := 20 // parts to read
+		read := func(ts []textPart) (texts []string, err error) {
+			for _, t := range ts {
+				if left--; left < 0 {
+					out.BodyPartial = true
+					break
 				}
 				s, cut, err := fetchText(c, ref.UID, t)
 				if err != nil {
-					return err
+					return nil, err
 				}
 				out.BodyPartial = out.BodyPartial || cut
 				if s != "" {
-					parts = append(parts, s)
+					texts = append(texts, s)
 				}
 			}
-			if len(parts) > 0 {
-				out.Body = strings.Join(parts, "\n\n")
-				break
-			}
+			return texts, nil
 		}
+		var texts []string
+		for _, b := range shown(m.BodyStructure, nil) {
+			got, err := read(b.parts)
+			if err == nil && len(got) == 0 { // such as a picture only
+				got, err = read(b.fallback)
+			}
+			if err != nil {
+				return err
+			}
+			texts = append(texts, got...)
+		}
+		out.Body = strings.Join(texts, "\n\n")
 		return nil
 	})
 	return out, err

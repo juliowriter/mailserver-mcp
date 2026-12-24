@@ -101,7 +101,7 @@ func TestReading(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if m.Body != "Olá" || len(m.Attachments) != 1 || m.Attachments[0].Filename != "r.pdf" || m.InReplyTo[0] != "m1@x" {
+	if m.Body != "html version" || len(m.Attachments) != 1 || m.Attachments[0].Filename != "r.pdf" || m.InReplyTo[0] != "m1@x" {
 		t.Errorf("message: %+v", m)
 	}
 	if again := search(t, b, mail.Query{Limit: 1}); !again.Messages[0].Unread {

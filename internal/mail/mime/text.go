@@ -8,6 +8,7 @@ import (
 	"io"
 	"mime/quotedprintable"
 	"regexp"
+	"strconv"
 	"strings"
 	"unicode/utf8"
 
@@ -63,27 +64,53 @@ func CleanText(s string) string {
 }
 
 var (
-	blankLines = regexp.MustCompile(`\n{3,}`)
-	trailing   = regexp.MustCompile(`[ \t]+\n`)
-	spaces     = regexp.MustCompile(`[ \t\r\n\f]+`)
-	cssComment = regexp.MustCompile(`(?s)/\*.*?\*/`)
-	cssRule    = regexp.MustCompile(`([^{}]+)\{([^{}]*)\}`)
-	cssSimple  = regexp.MustCompile(`^([a-zA-Z][a-zA-Z0-9]*)?([.#][-_a-zA-Z0-9]+)?$`)
-	cssZero    = regexp.MustCompile(`^[+-]?0*(\.0+)?(px|pt|em|rem|%|vh|vw|ex|ch)?$`)
-	cssTiny    = regexp.MustCompile(`^(0*(\.\d+)?|0*[1-2](\.\d+)?)(px|pt)$`)
-	cssFar     = regexp.MustCompile(`^-\d{3,}`)
+	blankLines   = regexp.MustCompile(`\n{3,}`)
+	trailing     = regexp.MustCompile(`[ \t]+\n`)
+	spaces       = regexp.MustCompile(`[ \t\r\n\f]+`)
+	cssComment   = regexp.MustCompile(`(?s)/\*.*?\*/`)
+	cssRule      = regexp.MustCompile(`([^{}]+)\{([^{}]*)\}`)
+	cssSimple    = regexp.MustCompile(`^([a-zA-Z][a-zA-Z0-9]*)?([.#][-_a-zA-Z0-9]+)?$`)
+	cssZero      = regexp.MustCompile(`^[+-]?0*(\.0+)?(px|pt|em|rem|%|vh|vw|ex|ch)?$`)
+	cssTiny      = regexp.MustCompile(`^(0*(\.\d+)?|0*[1-2](\.\d+)?)(px|pt)$`)
+	cssEscape    = regexp.MustCompile(`\\[0-9a-fA-F]{1,6}[ \t\r\n\f]?`)
+	cssImportant = regexp.MustCompile(`\s*!\s*important$`)
+	cssClear     = regexp.MustCompile(`^(rgba|hsla)\(.*[,/]\s*0*(\.0+)?%?\s*\)$`)
+	cssFaint     = regexp.MustCompile(`^(\+?0*(\.0\d*|\.)?|0*(\.1)|\d(\.\d+)?%)$`)
+	cssNoFont    = regexp.MustCompile(`(^|\s)0+(\.0+)?(px|pt|em|rem|%)?(\s*/|\s)`)
+	cssGone      = regexp.MustCompile(`scale[xy]?\(\s*0+(\.0+)?\s*[,)]`)
+	cssClip      = regexp.MustCompile(`^rect\(\s*0(px)?[\s,]+0(px)?[\s,]+0(px)?[\s,]+0(px)?\s*\)`)
+	cssInset     = regexp.MustCompile(`^inset\(\s*(100|[5-9]\d)%`)
+	cssAlways    = regexp.MustCompile(`(?i)^@media\s+(only\s+)?(all|screen)\s*\{`)
+	cssFar       = regexp.MustCompile(`^-\d{3,}`)
 )
 
-// hides reports whether a CSS declaration block makes its element invisible.
-func hides(css string) bool {
+// cssPlain removes comments and resolves escapes, which can disguise a name.
+func cssPlain(css string) string {
+	css = cssComment.ReplaceAllString(css, "")
+	return cssEscape.ReplaceAllStringFunc(css, func(e string) string {
+		n, err := strconv.ParseInt(strings.TrimSpace(e[1:]), 16, 32)
+		if c := rune(n); err == nil && (c == '-' || c >= '0' && c <= '9' || c >= 'A' && c <= 'Z' || c >= 'a' && c <= 'z') {
+			return string(c)
+		}
+		return ""
+	})
+}
+
+func declarations(css string) map[string]string {
 	props := map[string]string{}
-	for _, d := range strings.Split(cssComment.ReplaceAllString(css, ""), ";") {
+	for _, d := range strings.Split(cssPlain(css), ";") {
 		k, v, ok := strings.Cut(d, ":")
 		if ok {
 			v = strings.ToLower(strings.TrimSpace(v))
-			props[strings.ToLower(strings.TrimSpace(k))] = strings.TrimSpace(strings.TrimSuffix(v, "!important"))
+			props[strings.ToLower(strings.TrimSpace(k))] = strings.TrimSpace(cssImportant.ReplaceAllString(v, ""))
 		}
 	}
+	return props
+}
+
+// hides reports whether a CSS declaration block makes its element invisible.
+func hides(css string) bool {
+	props := declarations(css)
 	zero := func(k string) bool { v, ok := props[k]; return ok && v != "" && cssZero.MatchString(v) }
 	color, bg := props["color"], props["background-color"]
 	if bg == "" {
@@ -92,26 +119,27 @@ func hides(css string) bool {
 	return props["display"] == "none" ||
 		props["visibility"] == "hidden" || props["visibility"] == "collapse" ||
 		props["mso-hide"] == "all" ||
-		zero("opacity") || zero("font-size") || cssTiny.MatchString(props["font-size"]) ||
+		props["opacity"] != "" && cssFaint.MatchString(props["opacity"]) || zero("font-size") || cssNoFont.MatchString(props["font"]) || cssGone.MatchString(props["transform"]) ||
+		cssClip.MatchString(props["clip"]) || cssInset.MatchString(props["clip-path"]) || cssTiny.MatchString(props["font-size"]) ||
 		(zero("max-height") || zero("height") || zero("max-width") || zero("width")) && props["overflow"] == "hidden" ||
 		cssFar.MatchString(props["text-indent"]) || cssFar.MatchString(props["left"]) || cssFar.MatchString(props["top"]) ||
-		color == "transparent" || color != "" && color == bg
+		color == "transparent" || cssClear.MatchString(color) || color != "" && color == bg
 }
 
-// hiddenSelectors collects simple selectors that a style sheet hides. Rules
-// inside media queries are ignored: they often hide things on phones only.
-func hiddenSelectors(css string, into map[string]bool) {
-	css = cssComment.ReplaceAllString(css, "")
-	if i := strings.Index(css, "@media"); i >= 0 {
+// read collects the selectors that a style sheet hides. Rules inside most
+// media queries are ignored: they often hide things on phones only.
+func (r *hiding) read(css string) {
+	css = cssPlain(css)
+	if strings.Contains(css, "@media") {
 		css = dropAtBlocks(css)
 	}
 	for _, m := range cssRule.FindAllStringSubmatch(css, 2000) {
-		if !hides(m[2]) {
-			continue
+		if bg := color(background(declarations(m[2]))); bg != "" && bg != white {
+			r.painted = true
 		}
-		for _, sel := range strings.Split(m[1], ",") {
-			if sel = strings.TrimSpace(sel); sel != "" && cssSimple.MatchString(sel) {
-				into[sel] = true
+		if hides(m[2]) {
+			for _, sel := range strings.Split(m[1], ",") {
+				r.add(sel)
 			}
 		}
 	}
@@ -137,6 +165,9 @@ func dropAtBlocks(css string) string {
 				}
 			}
 		}
+		if open := cssAlways.FindStringIndex(css[i:]); open != nil && i+open[1] < end {
+			b.WriteString(strings.TrimSuffix(css[i+open[1]:end], "}"))
+		}
 		css = css[end:]
 	}
 }
@@ -144,7 +175,8 @@ func dropAtBlocks(css string) string {
 var dropped = map[atom.Atom]bool{
 	atom.Script: true, atom.Style: true, atom.Head: true, atom.Title: true, atom.Template: true, atom.Noscript: true,
 	atom.Iframe: true, atom.Object: true, atom.Embed: true, atom.Svg: true, atom.Math: true, atom.Img: true,
-	atom.Video: true, atom.Audio: true, atom.Canvas: true, atom.Input: true, atom.Select: true, atom.Textarea: true,
+	atom.Video: true, atom.Audio: true, atom.Canvas: true, atom.Input: true, atom.Select: true, atom.Textarea: true, atom.Datalist: true, atom.Rp: true,
+	atom.Progress: true, atom.Meter: true,
 }
 
 var blocks = map[atom.Atom]int{
@@ -154,39 +186,43 @@ var blocks = map[atom.Atom]int{
 
 const maxDepth = 400
 
+// TooComplex ends a text when the rest could not be read.
+const TooComplex = "[The rest of this HTML is too complex to show.]"
+
+// Reading HTML takes many times its size in memory.
+var reading = make(chan struct{}, 2)
+
 // HTMLToText returns the visible text of an HTML message. Scripts, images and
 // elements hidden from a person are dropped. Nothing is fetched.
 func HTMLToText(src string) string {
+	reading <- struct{}{}
+	defer func() { <-reading }()
+	r := &hiding{simple: map[string]bool{}}
+	for _, css := range styleSheets(src) {
+		r.read(css)
+	}
+	src, cut := simplify(src, r)
+	w := &textWriter{hiding: r}
 	doc, err := html.ParseWithOptions(strings.NewReader(src), html.ParseOptionEnableScripting(false))
 	if err != nil {
-		return ""
+		cut = true
+	} else {
+		w.node(doc, 0, "", white)
 	}
-	w := &textWriter{hidden: map[string]bool{}}
-	w.styles(doc, 0)
-	w.node(doc, 0)
-	return CleanText(w.b.String())
+	out := CleanText(w.b.String())
+	if cut || w.deep {
+		out = strings.TrimSpace(out + "\n\n" + TooComplex)
+	}
+	return out
 }
 
 type textWriter struct {
+	*hiding
 	b      strings.Builder
-	hidden map[string]bool
 	breaks int
 	space  bool
 	pre    int
-}
-
-func (w *textWriter) styles(n *html.Node, depth int) {
-	if depth > maxDepth {
-		return
-	}
-	if n.Type == html.ElementNode && n.DataAtom == atom.Style {
-		for c := n.FirstChild; c != nil; c = c.NextSibling {
-			hiddenSelectors(c.Data, w.hidden)
-		}
-	}
-	for c := n.FirstChild; c != nil; c = c.NextSibling {
-		w.styles(c, depth+1)
-	}
+	deep   bool // something was nested too deeply
 }
 
 func attr(n *html.Node, key string) (string, bool) {
@@ -196,39 +232,6 @@ func attr(n *html.Node, key string) (string, bool) {
 		}
 	}
 	return "", false
-}
-
-func (w *textWriter) invisible(n *html.Node) bool {
-	if dropped[n.DataAtom] {
-		return true
-	}
-	if _, ok := attr(n, "hidden"); ok {
-		return true
-	}
-	if s, ok := attr(n, "style"); ok && hides(s) {
-		return true
-	}
-	if n.DataAtom == atom.Font {
-		if c, _ := attr(n, "color"); strings.EqualFold(c, "#ffffff") || strings.EqualFold(c, "white") || strings.EqualFold(c, "#fff") {
-			return true
-		}
-	}
-	if len(w.hidden) == 0 {
-		return false
-	}
-	if w.hidden[n.Data] {
-		return true
-	}
-	if id, _ := attr(n, "id"); id != "" && (w.hidden["#"+id] || w.hidden[n.Data+"#"+id]) {
-		return true
-	}
-	class, _ := attr(n, "class")
-	for _, c := range strings.Fields(class) {
-		if w.hidden["."+c] || w.hidden[n.Data+"."+c] {
-			return true
-		}
-	}
-	return false
 }
 
 func (w *textWriter) lineBreak(n int) {
@@ -260,19 +263,31 @@ func (w *textWriter) text(s string) {
 	w.b.WriteString(s)
 }
 
-func (w *textWriter) node(n *html.Node, depth int) {
+// node writes an element. fg and bg are the colors around it: text in the
+// color of its background is invisible.
+func (w *textWriter) node(n *html.Node, depth int, fg, bg string) {
 	if depth > maxDepth {
+		w.deep = true
 		return
 	}
 	switch n.Type {
 	case html.TextNode:
-		w.text(n.Data)
+		if fg == "" || fg != bg || fg == white && w.painted {
+			w.text(n.Data)
+		}
 		return
 	case html.CommentNode, html.DoctypeNode:
 		return
 	case html.ElementNode:
 		if w.invisible(n) {
 			return
+		}
+		f, b := colors(n)
+		if f != "" {
+			fg = f
+		}
+		if b != "" {
+			bg = b
 		}
 	}
 	gap := blocks[n.DataAtom]
@@ -297,9 +312,9 @@ func (w *textWriter) node(n *html.Node, depth int) {
 	}
 	start := w.b.Len()
 	for c := n.FirstChild; c != nil; c = c.NextSibling {
-		w.node(c, depth+1)
+		w.node(c, depth+1, fg, bg)
 	}
-	if n.DataAtom == atom.A {
+	if n.Data == "x-a" {
 		w.link(n, start)
 	}
 	if gap > 0 {

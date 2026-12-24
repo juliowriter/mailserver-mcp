@@ -86,6 +86,9 @@ func (s *Service) Submit(ctx context.Context, eff policy.Effective, c policy.Cal
 		return out, nil
 	}
 	ready, err := mime.Ready(m.Raw, c.Mailbox, time.Now())
+	if err == nil {
+		err = policy.CheckRecipients(eff, ready.Recipients) // as they go to the server
+	}
 	if err != nil {
 		s.end(ctx, id, store.SendFailed)
 		return policy.Outcome{}, err
@@ -155,6 +158,7 @@ type Review struct {
 	Draft   *mime.Parsed
 	Hash    string // of what is shown; needed to approve
 	Changed bool   // edited since the agent asked
+	Hidden  bool   // holds characters a person can't see
 }
 
 func (s *Service) load(ctx context.Context, box mail.Mailbox, w *store.Send) (raw []byte, ref mail.Ref, err error) {
@@ -190,7 +194,7 @@ func (s *Service) Open(ctx context.Context, box mail.Mailbox, mailbox, id string
 		return &Review{Send: *w}, mime.ErrDraft.With(err)
 	}
 	h := Hash(raw)
-	return &Review{Send: *w, Draft: p, Hash: h, Changed: h != w.DraftHash}, nil
+	return &Review{Send: *w, Draft: p, Hash: h, Changed: h != w.DraftHash, Hidden: p.Clean()}, nil
 }
 
 // Approve sends a message the user has reviewed. seen is the hash from

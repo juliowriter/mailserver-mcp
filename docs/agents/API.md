@@ -33,7 +33,15 @@ A tool that policy doesn't allow for the mailbox isn't listed at all. If only th
 | `trash_messages` | `message_ids` |
 | `send_message` | as `create_draft`, and `idempotency_key` |
 
-Text written by the sender is returned under `untrusted`, so that a model can tell it from the gateway's own words.
+Text written by the sender is returned under `untrusted`, so that a model can tell it from the gateway's own words. That includes file names, file types and the subject of a reply. Answers about drafts and sends name recipients by address only.
+
+## Text of a message
+
+- If a message has an HTML and a plain version, the agent gets the text of the HTML one, because that is what people see. The plain version is used only if the HTML has no text
+- Hidden elements, scripts, pictures and invisible characters are dropped
+- HTML that is too long or nested too deeply ends with `[The rest of this HTML is too complex to show.]`
+
+`internal/mail/mime/html.go` rewrites the HTML before the parser sees it. Never pass a message to the parser directly: a small one can take gigabytes of memory.
 
 ## Size limits
 

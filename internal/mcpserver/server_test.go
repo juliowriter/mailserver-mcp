@@ -123,7 +123,7 @@ func TestFindAndReply(t *testing.T) {
 	}
 	d := e.must(cs, "create_draft", map[string]any{"reply_to_id": id, "body": "Yes, at 12.",
 		"attachments": []any{map[string]any{"filename": "menu.txt", "content_base64": base64.StdEncoding.EncodeToString([]byte("soup"))}}})
-	if d["subject"] != "Re: Lunch" || d["to"].([]any)[0].(map[string]any)["email"] != "eve-reply@example.org" {
+	if d["untrusted"].(map[string]any)["subject"] != "Re: Lunch" || d["to"].([]any)[0] != "eve-reply@example.org" {
 		t.Errorf("reply: %v", d)
 	}
 	th := e.must(cs, "get_thread", map[string]any{"message_id": d["message_id"]})["messages"].([]any)

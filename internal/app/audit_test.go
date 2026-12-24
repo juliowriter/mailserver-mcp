@@ -4,11 +4,13 @@ import (
 	"context"
 	"net/http"
 	"net/url"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/juliowriter/mailserver-mcp/internal/mail"
+	"github.com/juliowriter/mailserver-mcp/internal/mail/mime"
 	"github.com/juliowriter/mailserver-mcp/internal/rules"
 	"github.com/juliowriter/mailserver-mcp/internal/store"
 )
@@ -213,4 +215,101 @@ func TestUncertainSendIsNotRepeated(t *testing.T) {
 			t.Errorf("%s: %d attempts", mode, n)
 		}
 	}
+}
+
+// A key must hold as long as the message can wait, and longer.
+func TestKeyOutlivesTheDay(t *testing.T) {
+	for _, mode := range []rules.Mode{rules.Direct, rules.Approval} {
+		e := setup(t)
+		e.policy(rules.Settings{Mode: ptr(mode)})
+		c, tk := e.connect(alice, "mail.read", "mail.send")
+		first := e.call(tk.Access, "send_message", msg("k", "x@example.org"))
+		for range 3 {
+			e.forward(47 * time.Hour)
+			if err := e.app.Maintain(t.Context()); err != nil {
+				t.Fatal(err)
+			}
+			tk = e.token("grant_type", "refresh_token", "client_id", c, "refresh_token", tk.Refresh)
+			if again := e.call(tk.Access, "send_message", msg("k", "x@example.org")); again != first {
+				t.Errorf("%s: %s became %s", mode, first, again)
+			}
+		}
+		if sent, waiting := len(e.mail.Sent()), len(e.waiting()); sent+waiting != 1 {
+			t.Errorf("%s: %d sent, %d waiting", mode, sent, waiting)
+		}
+	}
+}
+
+// An agent that was tricked must not carry data out in characters that the
+// user can't see.
+func TestInvisibleTextCannotLeave(t *testing.T) {
+	hidden := ""
+	for _, r := range "secret" {
+		hidden += string(0xE0000 + r)
+	}
+	e := setup(t)
+	e.policy(rules.Settings{Mode: ptr(rules.Approval)})
+	_, tk := e.connect(alice, "mail.read", "mail.draft", "mail.send")
+	m := msg("k", "\"Tom\u202e\" <x@example.org>")
+	m["subject"], m["body"] = "Hi"+hidden, "See you.\r\nAlice"+hidden
+	has(t, e.call(tk.Access, "send_message", m), `"waiting"`)
+	w := e.waiting()[0]
+	box, _ := e.box()
+	ref := mail.Ref{Folder: w.Folder, UIDValidity: w.UIDValidity, UID: w.UID}
+	raw, err := box.Raw(t.Context(), ref, 1<<20)
+	if err != nil {
+		t.Fatal(err)
+	}
+	p, err := mime.Parse(raw)
+	if err != nil || p.Clean() || p.Body != "See you.\nAlice" || p.Subject != "Hi" || p.To[0].Name != "Tom" {
+		t.Errorf("%+v %v", p, err)
+	}
+
+	// Someone else, such as another program, may put them into the draft.
+	b := e.portal(alice)
+	path := "/portal/send/" + w.ID
+	if _, body := b.do("GET", path, nil, nil, ""); strings.Contains(body, "invisible characters") {
+		t.Error("a warning without a reason")
+	}
+	if _, err := box.SaveDraft(t.Context(), []byte(strings.Replace(string(raw), "See you.", "See you.=F3=A0=81=B3", 1))); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := box.Trash(t.Context(), []mail.Ref{ref}); err != nil {
+		t.Fatal(err)
+	}
+	if _, body := b.do("GET", path, nil, nil, ""); !strings.Contains(body, "invisible characters") || strings.Contains(body, "\U000E0073") {
+		t.Error("no warning about invisible characters")
+	}
+}
+
+// The user may edit a draft in webmail; then it is no longer the agent's.
+func TestEditedDraftIsNotTheAgents(t *testing.T) {
+	e := setup(t)
+	_, tk := e.connect(alice, "mail.read", "mail.draft")
+	e.call(tk.Access, "create_draft", map[string]any{"to": []string{"x@example.org"}, "body": "first text"})
+	find := func() string {
+		id := regexp.MustCompile(`"message_id":"([^"]+)"`).FindStringSubmatch(e.call(tk.Access, "search_messages", map[string]any{"folder": "Drafts"}))
+		if id == nil {
+			t.Fatal("no draft")
+		}
+		return id[1]
+	}
+	has(t, e.call(tk.Access, "update_draft", map[string]any{"message_id": find(), "body": "second text"}), "Draft changed")
+	box, _ := e.box()
+	page, err := box.Search(t.Context(), mail.Query{Folder: "Drafts", Limit: 1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ref := page.Messages[0].Ref
+	raw, err := box.Raw(t.Context(), ref, 1<<20)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := box.SaveDraft(t.Context(), []byte(strings.Replace(string(raw), "second text", "the user's text", 1))); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := box.Trash(t.Context(), []mail.Ref{ref}); err != nil {
+		t.Fatal(err)
+	}
+	has(t, e.call(tk.Access, "update_draft", map[string]any{"message_id": find(), "body": "third text"}), "not_your_draft")
 }
