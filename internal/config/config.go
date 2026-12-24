@@ -103,6 +103,14 @@ func (c *Config) Validate() error {
 		c.AdminURL = c.PublicURL
 	}
 	c.AdminURL = strings.TrimRight(c.AdminURL, "/")
+	if a, err := url.Parse(c.AdminURL); err != nil || a.Host == "" || a.Path != "" || (a.Scheme != "https" && !isLoopbackHost(a.Hostname())) {
+		return errors.New("admin_url must be an https address without a path")
+	} else if net.ParseIP(a.Hostname()) != nil {
+		return errors.New("the dashboard needs a host name, because passkeys don't work with an IP address; set admin_url or public_url to a name")
+	}
+	if c.AdminListen != "" && c.AdminURL == c.PublicURL {
+		return errors.New("admin_listen needs admin_url, the address where admins open the dashboard")
+	}
 	if c.DataDir == "" {
 		return errors.New("data_dir is required")
 	}

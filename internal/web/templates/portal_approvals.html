@@ -1,0 +1,4 @@
+{{define "body"}}{{template "portal" .}}{{end}}
+{{define "content"}}<div class="head"><div><h1>Approvals</h1><p class="soft">Messages your agents want to send. Nothing goes out until you approve it.</p></div></div>
+{{if .Data}}<ul class="queue">{{range .Data}}<li><a href="/portal/send/{{.ID}}"><b>{{if .Subject}}{{.Subject}}{{else}}(no subject){{end}}</b>{{if .To}}<span>To {{template "people" .To}}</span><br>{{end}}<span class="soft small">{{.ClientName}} · asked {{ago .CreatedAt}} · expires {{date .ExpiresAt}}</span></a></li>{{end}}</ul>
+{{else}}<div class="card empty">Nothing is waiting.</div>{{end}}{{end}}

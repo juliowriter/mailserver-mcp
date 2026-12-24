@@ -1,0 +1,14 @@
+{{define "head"}}<script src="/static/app.js" defer></script>{{end}}
+{{define "body"}}{{template "admin" .}}{{end}}
+{{define "content"}}{{$m := .Data.Mailbox}}{{$manage := .Manages}}<div class="head"><div><h1 class="wrap">{{$m}}</h1><p class="soft">{{.Data.SentHour}} messages sent this hour{{if .Data.Blocked}} · <span class="tag bad">blocked</span>{{end}}</p></div>
+{{if $manage}}<form method="post" action="/admin/users/{{$m}}/block">{{if .Data.Blocked}}<button name="on" value="0">Unblock mailbox</button>{{else}}<button class="danger" name="on" value="1" data-ask="Block all agents for {{$m}}?">Block mailbox</button>{{end}}</form>{{end}}</div>
+<h2>Agents</h2>
+<div class="table"><table><thead><tr><th>Agent</th><th>Permissions</th><th>Connected</th><th>Last used</th><th></th></tr></thead>
+<tbody>{{range .Data.Grants}}<tr><td>{{.ClientName}}</td><td class="mono small">{{join .Scopes " "}}</td><td class="fit">{{date .CreatedAt}}</td><td class="fit">{{ago .UsedAt}}</td>
+<td class="fit">{{if .RevokedAt.IsZero}}{{if $manage}}<form method="post" action="/admin/users/{{$m}}/revoke"><input type="hidden" name="grant" value="{{.ID}}"><button class="danger" data-ask="End this agent's access?">Revoke</button></form>{{else}}active{{end}}{{else}}<span class="soft small">ended: {{.RevokedWhy}}</span>{{end}}</td></tr>
+{{else}}<tr><td colspan="5" class="empty">No agents.</td></tr>{{end}}</tbody></table></div>
+<h2>Policy</h2>
+{{with .Data.Policy}}<div class="card">{{template "policy_facts" .}}{{end}}
+{{if $manage}}<a class="button quiet" href="/admin/policies/edit?level={{$m}}">{{if .Data.Own}}Change policy{{else}}Set a policy for this mailbox{{end}}</a>{{end}}</div>
+<h2>Activity</h2>
+{{template "activity" .Data.Activity}}{{end}}

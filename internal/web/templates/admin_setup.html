@@ -1,0 +1,10 @@
+{{define "head"}}<script src="/static/passkey.js" defer></script>{{end}}
+{{define "body"}}<main class="narrow">{{template "brand"}}
+<div class="card" data-passkey="setup">
+<h1>Set up your passkey</h1>
+<p>A passkey replaces a password. Your phone, computer or security key keeps it, and you confirm with your fingerprint, face or PIN.</p>
+<p class="note bad" data-message role="alert" hidden></p>
+<button type="button" data-start>Create a passkey</button>
+</div>
+<p class="small soft">This link works once. If you already had a passkey here, the new one replaces it.</p>
+</main>{{end}}

@@ -1,0 +1,7 @@
+{{define "body"}}<main class="narrow">{{template "brand"}}
+<div class="card"><h1>Your agents</h1><p class="soft">Sign in with your usual mail password to approve messages and manage the AI agents connected to your mailbox.</p>
+{{if .Error}}<p class="note bad" role="alert">{{.Error}}</p>{{end}}
+<form method="post" action="/portal/login"><input type="hidden" name="next" value="{{.Next}}">
+<div class="field"><label for="email">Email address</label><input id="email" name="email" type="email" autocomplete="username" required value="{{.Email}}"{{if not .Email}} autofocus{{end}}></div>
+<div class="field"><label for="password">Mail password</label><input id="password" name="password" type="password" autocomplete="current-password" required{{if .Email}} autofocus{{end}}></div>
+<button>Sign in</button></form></div></main>{{end}}

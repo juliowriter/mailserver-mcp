@@ -1,0 +1,24 @@
+{{define "body"}}{{template "admin" .}}{{end}}
+{{define "content"}}{{$d := .Data}}<div class="head"><div><h1 class="wrap">{{.Title}}</h1>{{if $d.Locked}}<p class="soft">Locked by an owner: {{$d.Locked}}.{{if not $d.Global}} Looser values there have no effect.{{end}}</p>{{end}}</div></div>
+<form class="form" method="post" action="/admin/policies/edit"><input type="hidden" name="level" value="{{$d.Level}}">
+<fieldset class="card"><legend>When an agent sends</legend>
+{{range $d.Modes}}<label class="pick"><input type="radio" name="mode" value="{{.Value}}"{{if .On}} checked{{end}}><span><b>{{.Name}}</b><span class="soft small">{{.Text}}</span></span></label>{{end}}</fieldset>
+<fieldset class="card"><legend>What agents may do</legend>
+{{if $d.Global}}<input type="hidden" name="own_scopes" value="1">{{else}}
+<label class="pick"><input type="radio" name="own_scopes" value=""{{if not $d.OwnScopes}} checked{{end}}><span><b>Same as above</b><span class="soft small">Now: {{$d.Above.Scopes}}</span></span></label>
+<label class="pick"><input type="radio" name="own_scopes" value="1"{{if $d.OwnScopes}} checked{{end}}><span><b>Only these</b></span></label>{{end}}
+{{range $d.Scopes}}<label class="pick"><input type="checkbox" name="scope" value="{{.Value}}"{{if .On}} checked{{end}}><span>{{.Name}}</span></label>{{end}}
+<p class="small soft">Each person also chooses what to allow when they connect an agent.</p></fieldset>
+<fieldset class="card"><legend>Limits</legend><div class="pair">
+<div><label for="mr">Recipients for each message</label><input id="mr" type="number" min="1" max="100" name="max_recipients" value="{{$d.MaxRecipients}}" placeholder="{{$d.Above.MaxRecipients}}"></div>
+<div><label for="sh">Messages in an hour</label><input id="sh" type="number" min="1" max="1000" name="sends_per_hour" value="{{$d.Sends}}" placeholder="{{$d.Above.Sends}}"></div></div>
+<p class="small soft">Leave empty for the {{if $d.Global}}default{{else}}value above{{end}}, shown in grey.</p></fieldset>
+<fieldset class="card"><legend>Who agents may write to</legend>
+{{if not $d.Global}}<label class="pick"><input type="radio" name="who" value=""{{if eq $d.Who ""}} checked{{end}}><span><b>Same as above</b><span class="soft small">Now: {{$d.Above.Recipients}}</span></span></label>{{end}}
+<label class="pick"><input type="radio" name="who" value="all"{{if eq $d.Who "all"}} checked{{end}}><span><b>Any domain</b></span></label>
+<label class="pick"><input type="radio" name="who" value="list"{{if eq $d.Who "list"}} checked{{end}}><span><b>Only these domains</b></span></label>
+<label for="dom" class="small">Domains, one on each line</label><textarea id="dom" name="domains" rows="4">{{$d.List}}</textarea></fieldset>
+{{if $d.Global}}<fieldset class="card"><legend>Lock</legend><p class="small soft">A locked setting can be made stricter for a domain or mailbox, never looser.</p>
+{{range $d.Locks}}<label class="pick"><input type="checkbox" name="lock" value="{{.Value}}"{{if .On}} checked{{end}}><span>{{.Name}}</span></label>{{end}}</fieldset>{{end}}
+<div class="actions"><button>Save</button>{{if and $d.Set (not $d.Global)}}<button class="danger" name="clear" value="1">Remove this policy</button>{{end}}<a class="button quiet" href="/admin/policies">Cancel</a></div>
+</form>{{end}}
