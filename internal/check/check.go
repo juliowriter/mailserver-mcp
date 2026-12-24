@@ -59,7 +59,7 @@ func Server(ctx context.Context, s *config.Server, acct *mail.Account) []Result 
 		return "server answers; no login tested", nil
 	})
 	if r.Level == Fail && errors.Is(r.err, mail.ErrAuth) {
-		r.Fix = "Check the address and password. Some servers want only the part before the @, which isn't supported."
+		r.Fix = "Check the address and password. Some providers need an app password. Some servers want only the part before the @: set username_format to local_part."
 	} else if r.Level == Fail {
 		r.Fix = fmt.Sprintf("Check that %s answers IMAP on port %d with imap_tls = %q, and that a firewall doesn't block this machine.", s.IMAPHost, s.IMAPPort, s.IMAPTLS)
 	}

@@ -163,15 +163,16 @@ type Grant struct {
 	UsedAt     time.Time
 	RevokedAt  time.Time
 	RevokedWhy string
+	Server     string // fingerprint of the mail server the password is for
 }
 
-const grantColumns = "g.id, g.mailbox, g.client_id, g.client_name, g.scopes, g.secret, g.created_at, g.used_at, COALESCE(g.revoked_at, 0), g.revoked_why"
+const grantColumns = "g.id, g.mailbox, g.client_id, g.client_name, g.scopes, g.secret, g.created_at, g.used_at, COALESCE(g.revoked_at, 0), g.revoked_why, g.server"
 
 func scanGrant(row interface{ Scan(...any) error }, extra ...any) (*Grant, error) {
 	var g Grant
 	var scopes string
 	var created, used, revoked int64
-	dst := append([]any{&g.ID, &g.Mailbox, &g.ClientID, &g.ClientName, &scopes, &g.Secret, &created, &used, &revoked, &g.RevokedWhy}, extra...)
+	dst := append([]any{&g.ID, &g.Mailbox, &g.ClientID, &g.ClientName, &scopes, &g.Secret, &created, &used, &revoked, &g.RevokedWhy, &g.Server}, extra...)
 	if err := row.Scan(dst...); err != nil {
 		return nil, notFound(err)
 	}
@@ -193,8 +194,8 @@ type Code struct {
 func (s *Store) CreateGrant(ctx context.Context, g Grant, c Code) error {
 	return s.tx(ctx, func(tx *sql.Tx) error {
 		now := s.unix()
-		if _, err := tx.ExecContext(ctx, "INSERT INTO grants (id, mailbox, client_id, client_name, scopes, secret, created_at, used_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
-			g.ID, g.Mailbox, g.ClientID, g.ClientName, strings.Join(g.Scopes, " "), g.Secret, now, now); err != nil {
+		if _, err := tx.ExecContext(ctx, "INSERT INTO grants (id, mailbox, client_id, client_name, scopes, secret, created_at, used_at, server) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+			g.ID, g.Mailbox, g.ClientID, g.ClientName, strings.Join(g.Scopes, " "), g.Secret, now, now, g.Server); err != nil {
 			return err
 		}
 		if _, err := tx.ExecContext(ctx, "UPDATE clients SET used_at = ? WHERE id = ?", now, g.ClientID); err != nil {

@@ -5,6 +5,6 @@
 server.key
 .env
 # internal planning notes, not part of the project
-/docs/mailserver-mcp-v1-spec.md
+/docs/mailserver-mcp-v1-*.md
 .claude/
 CLAUDE.local.md

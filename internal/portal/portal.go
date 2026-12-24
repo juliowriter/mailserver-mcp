@@ -20,6 +20,7 @@ import (
 	"github.com/juliowriter/mailserver-mcp/internal/mail"
 	mailmime "github.com/juliowriter/mailserver-mcp/internal/mail/mime"
 	"github.com/juliowriter/mailserver-mcp/internal/rules"
+	"github.com/juliowriter/mailserver-mcp/internal/servers"
 	"github.com/juliowriter/mailserver-mcp/internal/signin"
 	"github.com/juliowriter/mailserver-mcp/internal/store"
 	"github.com/juliowriter/mailserver-mcp/internal/vault"
@@ -38,6 +39,7 @@ type Portal struct {
 	Pages    *web.Pages
 	Log      *slog.Logger
 	SignIn   *signin.Service
+	Servers  *servers.Registry
 	Sends    *approval.Service
 	ClientIP func(*http.Request) netip.Addr
 	Resource string // address of the MCP endpoint
@@ -60,9 +62,13 @@ type session struct {
 
 func (p *Portal) cookie() web.Cookie { return web.Cookie{Name: "msm_portal", Secure: p.HTTPS} }
 
-func sealContext(hash []byte, mailbox string) string {
-	return "portal\x00" + string(hash) + "\x00" + mailbox
+// sealContext ties a password to its session, mailbox and mail server.
+func sealContext(hash []byte, mailbox, server string) string {
+	return "portal\x00" + string(hash) + "\x00" + mailbox + "\x00" + server
 }
+
+// SessionKey names the connections of a portal session.
+func SessionKey(hash []byte) string { return "portal " + string(hash) }
 
 func (p *Portal) load(r *http.Request) (*session, error) {
 	token := p.cookie().Get(r)
@@ -74,15 +80,21 @@ func (p *Portal) load(r *http.Request) (*session, error) {
 	if err != nil {
 		return nil, err
 	}
-	key, err := p.Vault.Unwrap(token, row.Wrapped, sealContext(h, row.Mailbox))
+	srv, ok := p.Servers.For(row.Mailbox)
+	if !ok || srv.Fingerprint() != row.Server {
+		p.Close(SessionKey(h))
+		return nil, errors.Join(store.ErrNotFound, p.Store.EndPortalSession(r.Context(), h))
+	}
+	c := sealContext(h, row.Mailbox, srv.Fingerprint())
+	key, err := p.Vault.Unwrap(token, row.Wrapped, c)
 	if err != nil {
 		return nil, store.ErrNotFound
 	}
-	pw, err := vault.Open(key, row.Secret, sealContext(h, row.Mailbox))
+	pw, err := vault.Open(key, row.Secret, c)
 	if err != nil {
 		return nil, store.ErrNotFound
 	}
-	s := &session{hash: h, key: "portal " + string(h), account: mail.Account{Address: row.Mailbox, Password: string(pw)}}
+	s := &session{hash: h, key: SessionKey(h), account: mail.Account{Address: row.Mailbox, Password: string(pw), Server: srv}}
 	s.box, err = p.Box(s.key, s.account)
 	return s, err
 }
@@ -156,8 +168,9 @@ func (p *Portal) login(w http.ResponseWriter, r *http.Request) {
 	}
 	token, key := vault.NewToken(""), vault.NewKey()
 	h := vault.Hash(token)
-	c := sealContext(h, acct.Address)
-	err = p.Store.AddPortalSession(r.Context(), store.PortalSession{Hash: h, Mailbox: acct.Address, Secret: vault.Seal(key, []byte(acct.Password), c), Wrapped: p.Vault.Wrap(token, key, c), ExpiresAt: p.Store.Now().Add(sessionLife)})
+	server := acct.Server.Fingerprint()
+	c := sealContext(h, acct.Address, server)
+	err = p.Store.AddPortalSession(r.Context(), store.PortalSession{Hash: h, Mailbox: acct.Address, Secret: vault.Seal(key, []byte(acct.Password), c), Wrapped: p.Vault.Wrap(token, key, c), ExpiresAt: p.Store.Now().Add(sessionLife), Server: server})
 	if err != nil {
 		p.Log.ErrorContext(r.Context(), "store session", "error", err)
 		p.Pages.Say(w, http.StatusInternalServerError, web.Message{Heading: "That didn't work", Text: "Something went wrong. Try again later."})

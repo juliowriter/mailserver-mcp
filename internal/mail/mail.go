@@ -6,12 +6,16 @@ import (
 	"context"
 	"errors"
 	"time"
+
+	"github.com/juliowriter/mailserver-mcp/internal/config"
 )
 
-// Account is a signed-in mailbox.
+// Account is a signed-in mailbox. The password belongs to Server and must
+// never be sent to another one, so the two travel together.
 type Account struct {
 	Address  string
 	Password string
+	Server   *config.Server
 }
 
 // Ref locates one message.

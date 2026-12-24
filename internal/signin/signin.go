@@ -15,6 +15,7 @@ import (
 
 	"github.com/juliowriter/mailserver-mcp/internal/config"
 	"github.com/juliowriter/mailserver-mcp/internal/mail"
+	"github.com/juliowriter/mailserver-mcp/internal/servers"
 	"github.com/juliowriter/mailserver-mcp/internal/web"
 )
 
@@ -27,18 +28,22 @@ var (
 
 // Service signs people in.
 type Service struct {
-	Config *config.Config
-	Log    *slog.Logger
+	Servers *servers.Registry
+	Log     *slog.Logger
 	// Check tests a password with the mail server.
 	Check func(ctx context.Context, s *config.Server, a mail.Account) error
 
-	byIP, byAccount *web.Limiter
+	// Least is how long a refused sign-in takes. Without it, a quick answer
+	// would show that an address isn't served here.
+	Least time.Duration
+
+	byIP, byAccount, byServer *web.Limiter
 }
 
 // New returns a service with the default limits.
-func New(c *config.Config, log *slog.Logger, check func(context.Context, *config.Server, mail.Account) error) *Service {
-	return &Service{Config: c, Log: log, Check: check,
-		byIP: &web.Limiter{Max: 10, Window: 15 * time.Minute}, byAccount: &web.Limiter{Max: 20, Window: 15 * time.Minute}}
+func New(r *servers.Registry, log *slog.Logger, check func(context.Context, *config.Server, mail.Account) error) *Service {
+	limit := func(n int) *web.Limiter { return &web.Limiter{Max: n, Window: 15 * time.Minute} }
+	return &Service{Servers: r, Log: log, Check: check, Least: 2 * time.Second, byIP: limit(10), byAccount: limit(5), byServer: limit(50)}
 }
 
 // Some servers give characters such as * and % a meaning inside a login name,
@@ -59,8 +64,22 @@ func Normalize(address string) (string, bool) {
 }
 
 // SignIn checks a password. Attempts are counted before the mail server sees
-// them, so guessing here can't get the gateway itself banned.
+// them, so guessing here can't get the gateway itself banned. The limit for
+// each server stops someone who tries many mailboxes from many addresses;
+// agents that are already connected don't count and keep working.
 func (s *Service) SignIn(ctx context.Context, ip netip.Addr, address, password string) (mail.Account, error) {
+	start := time.Now()
+	acct, err := s.signIn(ctx, ip, address, password)
+	if errors.Is(err, ErrWrong) {
+		select {
+		case <-time.After(s.Least - time.Since(start)):
+		case <-ctx.Done():
+		}
+	}
+	return acct, err
+}
+
+func (s *Service) signIn(ctx context.Context, ip netip.Addr, address, password string) (mail.Account, error) {
 	ipKey := web.IPKey(ip)
 	mailbox, ok := Normalize(address)
 	accountKey := mailbox
@@ -75,12 +94,17 @@ func (s *Service) SignIn(ctx context.Context, ip netip.Addr, address, password s
 		s.fail(ctx, ip, mailbox, "too many attempts for this mailbox")
 		return mail.Account{}, ErrTooMany
 	}
-	srv, known := s.Config.ServerFor(mailbox)
-	if !ok || !known || password == "" || len(password) > 1024 || strings.ContainsRune(password, 0) {
+	srv, known := s.Servers.For(mailbox)
+	if !ok || !known || srv.Disabled || password == "" || len(password) > 1024 || strings.ContainsRune(password, 0) {
 		s.fail(ctx, ip, mailbox, "not a mailbox served here")
 		return mail.Account{}, ErrWrong
 	}
-	acct := mail.Account{Address: mailbox, Password: password}
+	serverKey := srv.Fingerprint()
+	if !s.byServer.Take(serverKey) {
+		s.fail(ctx, ip, mailbox, "too many attempts for this mail server")
+		return mail.Account{}, ErrTooMany
+	}
+	acct := mail.Account{Address: mailbox, Password: password, Server: srv}
 	if err := s.Check(ctx, srv, acct); err != nil {
 		if errors.Is(err, mail.ErrAuth) {
 			s.fail(ctx, ip, mailbox, "wrong password")
@@ -88,11 +112,13 @@ func (s *Service) SignIn(ctx context.Context, ip netip.Addr, address, password s
 		}
 		s.byIP.Undo(ipKey)
 		s.byAccount.Undo(accountKey)
+		s.byServer.Undo(serverKey)
 		s.Log.ErrorContext(ctx, "mail server unavailable during sign-in", "error", err, "cause", errors.Unwrap(err))
 		return mail.Account{}, ErrDown
 	}
 	s.byIP.Undo(ipKey)
 	s.byAccount.Reset(accountKey)
+	s.byServer.Undo(serverKey)
 	return acct, nil
 }
 

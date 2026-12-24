@@ -2,26 +2,28 @@ package app
 
 import (
 	"context"
+	"slices"
 	"sync"
 	"time"
 
 	"github.com/juliowriter/mailserver-mcp/internal/admin"
 	"github.com/juliowriter/mailserver-mcp/internal/check"
+	"github.com/juliowriter/mailserver-mcp/internal/config"
 )
 
 // Health tests every mail server, or returns the last result.
 func (a *App) Health(ctx context.Context, again bool) admin.Health {
 	a.healthMu.Lock()
 	defer a.healthMu.Unlock()
-	if again || a.health.At.IsZero() {
+	if again || time.Since(a.health.At) > 5*time.Minute {
 		ctx, cancel := context.WithTimeout(ctx, 25*time.Second)
 		defer cancel()
-		out := make([]admin.ServerHealth, len(a.cfg.Servers))
+		all := slices.DeleteFunc(slices.Clone(a.servers.All()), func(s *config.Server) bool { return s.Disabled })
+		out := make([]admin.ServerHealth, len(all))
 		var wg sync.WaitGroup
-		for i := range a.cfg.Servers {
+		for i, s := range all {
 			wg.Go(func() {
-				s := &a.cfg.Servers[i]
-				out[i] = admin.ServerHealth{Name: s.IMAPHost, Domains: s.Domains}
+				out[i] = admin.ServerHealth{Name: s.Title(), Domains: s.Domains}
 				for _, r := range check.Server(ctx, s, nil) {
 					out[i].Results = append(out[i].Results, admin.HealthResult{Name: r.Name, Level: string(r.Level), Detail: r.Detail, Fix: r.Fix, Latency: r.Latency, Expires: r.Expires})
 				}

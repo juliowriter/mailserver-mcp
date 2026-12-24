@@ -31,7 +31,7 @@ func msg(key string, to ...string) map[string]any {
 }
 
 func (e *env) box() (mail.Mailbox, mail.Account) {
-	acct := mail.Account{Address: alice, Password: "pw-" + alice}
+	acct := mail.Account{Address: alice, Password: "pw-" + alice, Server: &e.cfg.Servers[0]}
 	return e.app.pool.Mailbox("portal", &e.cfg.Servers[0], acct), acct
 }
 

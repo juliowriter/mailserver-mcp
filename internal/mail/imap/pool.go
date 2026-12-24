@@ -338,9 +338,9 @@ func dial(ctx context.Context, srv *config.Server, acct mail.Account) (*imapclie
 	defer stop()
 	var err error
 	if c.Caps().Has(goimap.AuthCap(sasl.Plain)) {
-		err = c.Authenticate(sasl.NewPlainClient("", acct.Address, acct.Password))
+		err = c.Authenticate(sasl.NewPlainClient("", srv.Username(acct.Address), acct.Password))
 	} else {
-		err = c.Login(acct.Address, acct.Password).Wait()
+		err = c.Login(srv.Username(acct.Address), acct.Password).Wait()
 	}
 	if err != nil {
 		_ = c.Close()

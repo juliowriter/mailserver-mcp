@@ -3,17 +3,21 @@
 package config
 
 import (
+	"crypto/sha256"
 	"crypto/tls"
 	"crypto/x509"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"net"
 	"net/netip"
 	"net/url"
 	"os"
+	"slices"
 	"strings"
 
 	"github.com/BurntSushi/toml"
+	"golang.org/x/net/idna"
 )
 
 // Config is the whole configuration file.
@@ -33,25 +37,45 @@ type Config struct {
 
 // Server describes one mail server and the domains it holds.
 type Server struct {
-	Domains  []string `toml:"domains"`
-	IMAPHost string   `toml:"imap_host"`
-	IMAPPort int      `toml:"imap_port"`
-	IMAPTLS  string   `toml:"imap_tls"`
-	SMTPHost string   `toml:"smtp_host"`
-	SMTPPort int      `toml:"smtp_port"`
-	SMTPTLS  string   `toml:"smtp_tls"`
-	SaveSent *bool    `toml:"save_sent"`
-	CAFile   string   `toml:"ca_file"`
-	Folders  Folders  `toml:"folders"`
+	Name     string   `toml:"name" json:"name,omitempty"`
+	Domains  []string `toml:"domains" json:"domains"`
+	IMAPHost string   `toml:"imap_host" json:"imap_host"`
+	IMAPPort int      `toml:"imap_port" json:"imap_port"`
+	IMAPTLS  string   `toml:"imap_tls" json:"imap_tls"`
+	SMTPHost string   `toml:"smtp_host" json:"smtp_host"`
+	SMTPPort int      `toml:"smtp_port" json:"smtp_port"`
+	SMTPTLS  string   `toml:"smtp_tls" json:"smtp_tls"`
+	// UsernameFormat is the login name the server wants: "email" or
+	// "local_part", the text before the @.
+	UsernameFormat string `toml:"username_format" json:"username_format"`
+	// AccessMode is "domain" for everyone in the domains, or "listed" for
+	// Addresses only.
+	AccessMode string   `toml:"access_mode" json:"access_mode"`
+	Addresses  []string `toml:"addresses" json:"addresses,omitempty"`
+	SaveSent   *bool    `toml:"save_sent" json:"save_sent,omitempty"`
+	CAFile     string   `toml:"ca_file" json:"-"`
+	Folders    Folders  `toml:"folders" json:"folders"`
+
+	// Set by the registry, not by a setting.
+	ID       string `toml:"-" json:"-"`
+	Disabled bool   `toml:"-" json:"-"`
 
 	roots *x509.CertPool
 }
 
+// Values of UsernameFormat and AccessMode.
+const (
+	UserEmail    = "email"
+	UserLocal    = "local_part"
+	AccessDomain = "domain"
+	AccessListed = "listed"
+)
+
 // Folders names special folders on servers that don't announce them.
 type Folders struct {
-	Sent   string `toml:"sent"`
-	Drafts string `toml:"drafts"`
-	Trash  string `toml:"trash"`
+	Sent   string `toml:"sent" json:"sent,omitempty"`
+	Drafts string `toml:"drafts" json:"drafts,omitempty"`
+	Trash  string `toml:"trash" json:"trash,omitempty"`
 }
 
 // OAuth holds the authorization server switches.
@@ -126,28 +150,20 @@ func (c *Config) Validate() error {
 		}
 		c.proxies = append(c.proxies, pre)
 	}
-	if len(c.Servers) == 0 {
-		return errors.New("at least one [[server]] is required")
-	}
 	seen := map[string]bool{}
 	for i := range c.Servers {
 		s := &c.Servers[i]
 		if len(s.Domains) == 0 {
 			return fmt.Errorf("server %d: domains is required", i+1)
 		}
-		for j, d := range s.Domains {
-			d = strings.ToLower(strings.TrimSpace(d))
-			if d == "" || (d != "*" && strings.ContainsAny(d, "*@/ ")) {
-				return fmt.Errorf("server %d: invalid domain %q", i+1, s.Domains[j])
-			}
+		if err := s.Validate(); err != nil {
+			return fmt.Errorf("server %d: %w", i+1, err)
+		}
+		for _, d := range s.Domains {
 			if seen[d] {
 				return fmt.Errorf("domain %q is listed twice", d)
 			}
 			seen[d] = true
-			s.Domains[j] = d
-		}
-		if err := s.Validate(); err != nil {
-			return fmt.Errorf("server %d: %w", i+1, err)
 		}
 	}
 	return nil
@@ -157,6 +173,9 @@ func (c *Config) Validate() error {
 func (s *Server) Validate() error {
 	if s.IMAPHost == "" || s.SMTPHost == "" {
 		return errors.New("imap_host and smtp_host are required")
+	}
+	if err := s.access(); err != nil {
+		return err
 	}
 	def := func(mode *string, port *int, implicitPort, startPort int, name string) error {
 		if *mode == "" {
@@ -206,26 +225,88 @@ func (s *Server) TLS(host string) *tls.Config {
 	return &tls.Config{ServerName: host, RootCAs: s.roots, MinVersion: tls.VersionTLS12}
 }
 
-// ServerFor returns the server holding an address's domain. An exact domain
-// wins over "*".
-func (c *Config) ServerFor(address string) (*Server, bool) {
-	at := strings.LastIndexByte(address, '@')
-	if at < 1 || at == len(address)-1 {
-		return nil, false
-	}
-	domain := strings.ToLower(address[at+1:])
-	var wild *Server
-	for i := range c.Servers {
-		for _, d := range c.Servers[i].Domains {
-			if d == domain {
-				return &c.Servers[i], true
+// access checks domains, login names and who may sign in.
+func (s *Server) access() error {
+	for i, d := range s.Domains {
+		if d = strings.TrimSpace(d); d != "*" {
+			n, err := idna.Lookup.ToASCII(d)
+			if err != nil || n == "" || len(n) > 253 || strings.ContainsAny(n, "*@/ ") {
+				return fmt.Errorf("invalid domain %q", s.Domains[i])
 			}
-			if d == "*" {
-				wild = &c.Servers[i]
-			}
+			d = n
 		}
+		s.Domains[i] = d
 	}
-	return wild, wild != nil
+	if s.UsernameFormat == "" {
+		s.UsernameFormat = UserEmail
+	}
+	switch s.UsernameFormat {
+	case UserEmail:
+	case UserLocal:
+		// With two domains, ana@a.com and ana@b.com would be the same login,
+		// so one person could act as the other.
+		if len(s.Domains) > 1 || slices.Contains(s.Domains, "*") {
+			return errors.New("username_format local_part works with one domain only, because the login name doesn't say which domain it means")
+		}
+	default:
+		return errors.New("username_format must be email or local_part")
+	}
+	if s.AccessMode == "" {
+		s.AccessMode = AccessDomain
+	}
+	switch s.AccessMode {
+	case AccessDomain:
+		if len(s.Addresses) > 0 {
+			return errors.New(`addresses needs access_mode = "listed"`)
+		}
+	case AccessListed:
+		if len(s.Addresses) == 0 {
+			return errors.New(`access_mode "listed" needs at least one entry in addresses`)
+		}
+		for i, a := range s.Addresses {
+			l, d, ok := strings.Cut(strings.ToLower(strings.TrimSpace(a)), "@")
+			n, err := idna.Lookup.ToASCII(d)
+			if !ok || l == "" || strings.ContainsAny(l, " \t\r\n") || err != nil {
+				return fmt.Errorf("invalid address %q", a)
+			}
+			if !slices.Contains(s.Domains, n) && !slices.Contains(s.Domains, "*") {
+				return fmt.Errorf("address %q is not in this server's domains", a)
+			}
+			s.Addresses[i] = l + "@" + n
+		}
+	default:
+		return errors.New("access_mode must be domain or listed")
+	}
+	return nil
+}
+
+// Admits reports whether an address may use this server. The caller has
+// checked the domain.
+func (s *Server) Admits(address string) bool {
+	return s.AccessMode != AccessListed || slices.Contains(s.Addresses, strings.ToLower(address))
+}
+
+// Username returns the login name for an address.
+func (s *Server) Username(address string) string {
+	if i := strings.LastIndexByte(address, '@'); i > 0 && s.UsernameFormat == UserLocal {
+		return address[:i]
+	}
+	return address
+}
+
+// Fingerprint identifies where passwords for this server are sent. A stored
+// password is only ever used with the fingerprint it was stored with.
+func (s *Server) Fingerprint() string {
+	h := sha256.Sum256(fmt.Appendf(nil, "%s\x00%d\x00%s\x00%s\x00%d\x00%s", strings.ToLower(s.IMAPHost), s.IMAPPort, s.IMAPTLS, strings.ToLower(s.SMTPHost), s.SMTPPort, s.SMTPTLS))
+	return hex.EncodeToString(h[:])
+}
+
+// Title is the server's name, or its host.
+func (s *Server) Title() string {
+	if s.Name != "" {
+		return s.Name
+	}
+	return s.IMAPHost
 }
 
 // TrustsProxy reports whether forwarded-for headers from a may be believed.

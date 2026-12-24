@@ -60,7 +60,7 @@ func (s *Sender) connect(ctx context.Context, login bool) (*gosmtp.Client, func(
 		}
 	}
 	if login {
-		if err := c.Auth(sasl.NewPlainClient("", s.Account.Address, s.Account.Password)); err != nil {
+		if err := c.Auth(sasl.NewPlainClient("", s.Server.Username(s.Account.Address), s.Account.Password)); err != nil {
 			var se *gosmtp.SMTPError
 			if errors.As(err, &se) && se.Code == 535 {
 				return fail(mail.ErrAuth.With(err))
