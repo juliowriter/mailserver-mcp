@@ -1,0 +1,25 @@
+# Mailserver MCP. Only addresses, mail servers and storage live here.
+# Sending rules and limits are in the dashboard.
+
+public_url = "https://mcp.example.com"
+listen     = "127.0.0.1:8090"
+data_dir   = "/var/lib/mailserver-mcp"
+
+# Addresses of reverse proxies whose X-Forwarded-For header can be trusted.
+trusted_proxies = ["127.0.0.1", "::1"]
+
+# Add one [[server]] block for each mail server.
+[[server]]
+domains   = ["example.com"]        # or ["*"] for every domain on this server
+imap_host = "mail.example.com"
+smtp_host = "mail.example.com"
+# imap_port = 993
+# imap_tls  = "implicit"           # implicit | starttls
+# smtp_port = 465
+# smtp_tls  = "implicit"           # implicit | starttls
+# save_sent = true                 # false if the server saves sent mail itself
+# ca_file   = "/etc/ssl/private-ca.pem"
+
+[oauth]
+# Lets older clients register themselves. Claude and ChatGPT don't need it.
+allow_dynamic_registration = false

@@ -14,14 +14,17 @@ import (
 
 func runCheck(ctx context.Context, args []string) error {
 	fs := flag.NewFlagSet("check", flag.ExitOnError)
-	path := fs.String("config", "", "test every server in this config file")
+	path := fs.String("config", "", "test every server in this config file (default "+defaultConfig+")")
 	fs.Usage = func() {
 		fmt.Fprintln(os.Stderr, "Usage: mailserver-mcp check [-config file]")
 		fs.PrintDefaults()
-		fmt.Fprintf(os.Stderr, "\nWithout -config, one server is tested. To test a login too, set EMAIL and PASSWORD.\n%s", envHelp)
+		fmt.Fprintf(os.Stderr, "\nTo test one server without a config file, set IMAP_HOST. To test a login too, set EMAIL and PASSWORD.\n%s", envHelp)
 	}
 	_ = fs.Parse(args)
 
+	if *path == "" && env("IMAP_HOST") == "" {
+		*path = defaultConfig
+	}
 	var servers []config.Server
 	acct := mail.Account{Address: strings.TrimSpace(env("EMAIL")), Password: env("PASSWORD")}
 	if *path != "" {
