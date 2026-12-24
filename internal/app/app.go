@@ -17,6 +17,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/auth"
@@ -67,8 +68,9 @@ type App struct {
 	dash    *admin.Dashboard
 	portal  *portal.Portal
 
-	healthMu sync.Mutex
-	health   admin.Health
+	healthMu  sync.Mutex
+	healthOld atomic.Bool // the servers changed since the last check
+	health    admin.Health
 }
 
 type sizeEntry struct {
@@ -133,11 +135,17 @@ func New(ctx context.Context, cfg *config.Config, log *slog.Logger, version stri
 			return a.pool.Mailbox(key, acct.Server, acct), nil
 		}}
 	a.dash = &admin.Dashboard{Store: st, Pages: pages, Log: log, URL: cfg.AdminURL, ClientIP: a.clientIP, Version: version, Revoke: a.OAuth.End, Health: a.Health,
-		Serves: func(domain string) bool { _, ok := reg.Holder(domain); return ok }}
+		Servers: reg, Test: testServer,
+		Detect: func(ctx context.Context, domain string) providers.Found {
+			return providers.Detect(ctx, net.DefaultResolver, domain)
+		}}
 	if err := a.dash.Init(); err != nil {
 		return nil, errors.Join(fmt.Errorf("dashboard: %w", err), st.Close())
 	}
-	reg.Changed = a.reconcile
+	reg.Changed = func(ctx context.Context) error {
+		a.healthOld.Store(true)
+		return a.reconcile(ctx)
+	}
 	if err := a.reconcile(ctx); err != nil {
 		return nil, errors.Join(fmt.Errorf("check saved passwords: %w", err), st.Close())
 	}

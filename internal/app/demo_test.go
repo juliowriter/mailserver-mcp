@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/juliowriter/mailserver-mcp/internal/admin"
+	"github.com/juliowriter/mailserver-mcp/internal/providers"
 	"github.com/juliowriter/mailserver-mcp/internal/rules"
 	"github.com/juliowriter/mailserver-mcp/internal/store"
 )
@@ -42,6 +43,13 @@ func TestDemo(t *testing.T) {
 	}
 	if err := e.app.Store.InviteAdmin(ctx, a, token, time.Now().Add(time.Hour)); err != nil {
 		t.Fatal(err)
+	}
+	e.app.dash.Detect = func(_ context.Context, domain string) providers.Found {
+		if p, ok := providers.Get("namecheap-privateemail"); ok && domain == "example.org" {
+			return providers.Found{Presets: []providers.Preset{p}}
+		}
+		s := *e.mail.Config
+		return providers.Found{Server: &s}
 	}
 	c := e.register(redirect)
 	if err := os.WriteFile(file, []byte(strings.Join([]string{e.web.URL, link, alice, "pw-" + alice, e.web.URL + "/authorize?" + e.params(c).Encode()}, "\n")+"\n"), 0o600); err != nil {

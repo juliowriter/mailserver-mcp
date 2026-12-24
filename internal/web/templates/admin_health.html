@@ -2,5 +2,4 @@
 {{define "content"}}<div class="head"><div><h1>Health</h1><p class="soft">{{.Data.Connections}} open mail connections · checked {{ago .Data.At}}</p></div>
 {{if .Owner}}<form method="post" action="/admin/health"><button class="quiet">Run the checks again</button></form>{{end}}</div>
 {{range .Data.Servers}}<h2>{{.Name}}</h2><p class="small soft wrap">{{join .Domains ", "}}</p>
-<div class="table"><table><thead><tr><th>Check</th><th>Result</th><th>Detail</th><th class="num">Time</th></tr></thead><tbody>
-{{range .Results}}<tr><td>{{.Name}}</td><td>{{if eq .Level "ok"}}<span class="tag good">ok</span>{{else if eq .Level "warning"}}<span class="tag warn">warning</span>{{else}}<span class="tag bad">failed</span>{{end}}</td><td class="wrap">{{.Detail}}{{if .Fix}}<br><span class="small">{{.Fix}}</span>{{end}}</td><td class="num">{{if .Latency}}{{.Latency.Milliseconds}} ms{{end}}</td></tr>{{end}}</tbody></table></div>{{end}}{{end}}
+{{template "checks" .Results}}{{end}}{{end}}

@@ -278,9 +278,50 @@ func (x *smtpSession) Logout() error { return nil }
 
 func certificate(t testing.TB) (tls.Certificate, string) {
 	t.Helper()
-	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	c, der, err := shared()
 	if err != nil {
 		t.Fatal(err)
+	}
+	p := filepath.Join(t.TempDir(), "ca.pem")
+	if err := os.WriteFile(p, der, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return c, p
+}
+
+// TrustAsSystem makes this test process trust the certificate of its test
+// servers like one from a public authority. Call it from TestMain, before the
+// first connection. It returns a function that cleans up.
+func TrustAsSystem() (func(), error) {
+	_, b, err := shared()
+	if err != nil {
+		return nil, err
+	}
+	dir, err := os.MkdirTemp("", "testmail")
+	if err != nil {
+		return nil, err
+	}
+	p := filepath.Join(dir, "ca.pem")
+	return func() { _ = os.RemoveAll(dir) }, errors.Join(os.WriteFile(p, b, 0o600), os.Setenv("SSL_CERT_FILE", p))
+}
+
+// shared creates one certificate for all servers of a test process.
+func shared() (tls.Certificate, []byte, error) {
+	once.Do(func() { onceCert, oncePEM, errOnce = newCertificate() })
+	return onceCert, oncePEM, errOnce
+}
+
+var (
+	once     sync.Once
+	onceCert tls.Certificate
+	oncePEM  []byte
+	errOnce  error
+)
+
+func newCertificate() (tls.Certificate, []byte, error) {
+	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	if err != nil {
+		return tls.Certificate{}, nil, err
 	}
 	tpl := &x509.Certificate{
 		SerialNumber: big.NewInt(1), Subject: pkix.Name{CommonName: "test"}, IPAddresses: []net.IP{net.IPv4(127, 0, 0, 1)}, DNSNames: []string{"localhost"},
@@ -288,12 +329,5 @@ func certificate(t testing.TB) (tls.Certificate, string) {
 		KeyUsage: x509.KeyUsageDigitalSignature | x509.KeyUsageCertSign, ExtKeyUsage: []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth},
 	}
 	der, err := x509.CreateCertificate(rand.Reader, tpl, tpl, &key.PublicKey, key)
-	if err != nil {
-		t.Fatal(err)
-	}
-	p := filepath.Join(t.TempDir(), "ca.pem")
-	if err := os.WriteFile(p, pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der}), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	return tls.Certificate{Certificate: [][]byte{der}, PrivateKey: key}, p
+	return tls.Certificate{Certificate: [][]byte{der}, PrivateKey: key}, pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der}), err
 }
