@@ -9,12 +9,13 @@ import (
 	"mime/quotedprintable"
 	"regexp"
 	"strings"
-	"unicode"
 	"unicode/utf8"
 
 	"github.com/emersion/go-message/charset"
 	"golang.org/x/net/html"
 	"golang.org/x/net/html/atom"
+
+	"github.com/juliowriter/mailserver-mcp/internal/mail/mime/plain"
 )
 
 // DecodeTransfer undoes a content transfer encoding, keeping whatever was
@@ -57,22 +58,7 @@ func DecodeCharset(b []byte, name string) string {
 // normalizes line breaks.
 func CleanText(s string) string {
 	s = strings.ReplaceAll(s, "\r\n", "\n")
-	s = strings.Map(func(r rune) rune {
-		switch {
-		case r == '\n' || r == '\t':
-			return r
-		case r == '\r':
-			return '\n'
-		case r == '\u200D' || r >= '\uFE00' && r <= '\uFE0F': // joins and styles emoji
-			return r
-		case r == '\u00A0':
-			return ' '
-		case unicode.Is(unicode.Cf, r), unicode.IsControl(r), r == '\u034F', r == '\u3164', r == '\u115F', r == '\u1160',
-			r >= 0xE0000 && r <= 0xE0FFF, unicode.Is(unicode.Co, r):
-			return -1
-		}
-		return r
-	}, s)
+	s = plain.Visible(s)
 	return strings.TrimSpace(blankLines.ReplaceAllString(trailing.ReplaceAllString(s, "\n"), "\n\n"))
 }
 

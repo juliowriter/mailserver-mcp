@@ -1,0 +1,8 @@
+{{define "body"}}<main class="narrow">
+{{template "brand"}}
+<div class="card">
+<h1>{{.Heading}}</h1>
+<p>{{.Text}}</p>
+{{if .Link}}<div class="actions"><a class="button" href="{{.Link}}">{{.LinkText}}</a></div>{{end}}
+</div>
+</main>{{end}}
