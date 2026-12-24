@@ -14,7 +14,9 @@ What the gateway is designed to withstand:
 | --- | --- |
 | A message tells the agent to send data out | Sending is off by default, needs admin and user consent, and can require a person to approve each message |
 | A message tells the agent to destroy mail | No tool deletes permanently; removed mail goes to Trash |
-| Hidden text in HTML mail | Hidden elements, scripts, remote images and invisible characters are dropped |
+| Hidden text in mail | Hidden elements, scripts, remote images and invisible characters are dropped. The agent gets the version of a message that people see |
+| An agent hiding data in a message that waits for approval | Invisible characters are removed, and the approval page warns about any that remain |
+| A message made to exhaust the gateway's memory | HTML is reduced to what the text needs before it is parsed |
 | A stolen database, even with the server key | Mailbox passwords are encrypted with keys that also need a token only the client holds |
 | One user reaching another's mail | Tokens open one mailbox; message IDs are signed for one mailbox |
 | A curious admin | The dashboard has no route to message content |
@@ -32,5 +34,5 @@ What the gateway is designed to withstand:
 - **Wrong passwords from strangers can block new sign-ins for up to 15 minutes at a time.** Without this limit, the mail server might block the gateway for everyone. Connected agents keep working, and so do people who signed in from the same network in the last 30 days. The gateway forgets those networks when it restarts.
 - After a refresh, the old refresh token works for another 30 seconds, in case the answer got lost. A copy used in that time is noticed at the next refresh, about an hour later.
 - Anyone holding a valid token has the access that token grants until it expires or is revoked.
-- Text a sender hides with unusual CSS may still reach the agent.
+- Text a sender hides with unusual CSS may still reach the agent. The gateway knows the common ways, but it isn't a browser. White text without a known background is treated as hidden.
 - An agent with read access can pass what it reads to its own provider. Users should connect only agents they trust with their mail.

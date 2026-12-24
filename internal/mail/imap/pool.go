@@ -419,7 +419,7 @@ func (b *Box) connect(ctx context.Context) (*conn, error) {
 			b.pool.mu.Unlock()
 			if err == nil {
 				_ = cl.Close()
-				err = mail.ErrAuth
+				err = mail.ErrUnavailable // closed on purpose; the password is fine
 			}
 			return nil, err
 		}

@@ -1,6 +1,7 @@
 package mime
 
 import (
+	"bufio"
 	"bytes"
 	"crypto/hmac"
 	"crypto/rand"
@@ -12,13 +13,19 @@ import (
 	stdmime "mime"
 	netmail "net/mail"
 	"path/filepath"
+	"regexp"
+	"slices"
+	"strconv"
 	"strings"
 	"time"
 
 	gomail "github.com/emersion/go-message/mail"
+	"github.com/emersion/go-message/textproto"
+	"golang.org/x/net/html"
 	"golang.org/x/net/idna"
 
 	"github.com/juliowriter/mailserver-mcp/internal/mail"
+	"github.com/juliowriter/mailserver-mcp/internal/plain"
 )
 
 // DraftHeader marks a draft written by an agent. It is removed before sending.
@@ -156,6 +163,9 @@ func Build(d Draft) ([]byte, error) {
 type Parsed struct {
 	Draft
 	MessageID string
+	ReplyTo   []mail.Address
+	Rich      string // text of an HTML version that says something else than Body
+	unseen    bool   // the HTML version holds invisible characters
 }
 
 // Parse reads a whole message, such as a draft about to be changed or sent.
@@ -178,6 +188,7 @@ func Parse(raw []byte) (*Parsed, error) {
 		p.From = f[0]
 	}
 	p.To, p.Cc, p.Bcc = get("To"), get("Cc"), get("Bcc")
+	p.ReplyTo = get("Reply-To")
 	p.Subject, _ = r.Header.Subject()
 	p.Date, _ = r.Header.Date()
 	p.MessageID, _ = r.Header.MessageID()
@@ -187,7 +198,7 @@ func Parse(raw []byte) (*Parsed, error) {
 	}
 	p.References, _ = r.Header.MsgIDList("References")
 	p.Mark = r.Header.Get(DraftHeader)
-	var plain, rich string
+	var text, rich string
 	for range 200 {
 		part, err := r.NextPart()
 		if errors.Is(err, io.EOF) {
@@ -201,11 +212,11 @@ func Parse(raw []byte) (*Parsed, error) {
 		case *gomail.InlineHeader:
 			t, _, _ := ph.ContentType()
 			switch {
-			case t == "text/plain" && plain == "":
-				plain = strings.ToValidUTF8(string(data), "\uFFFD")
+			case t == "text/plain" && text == "":
+				text = strings.ToValidUTF8(string(data), "\uFFFD")
 			case t == "text/html" && rich == "":
 				rich = strings.ToValidUTF8(string(data), "\uFFFD")
-			case t != "text/plain" && t != "text/html":
+			case len(bytes.TrimSpace(data)) > 0:
 				p.Files = append(p.Files, File{Name: "inline", Type: t, Data: data})
 			}
 		case *gomail.AttachmentHeader:
@@ -214,9 +225,15 @@ func Parse(raw []byte) (*Parsed, error) {
 			p.Files = append(p.Files, File{Name: name, Type: t, Data: data})
 		}
 	}
-	p.Body = strings.ReplaceAll(plain, "\r\n", "\n")
-	if strings.TrimSpace(plain) == "" && rich != "" {
-		p.Body = HTMLToText(rich)
+	p.Body = strings.ReplaceAll(text, "\r\n", "\n")
+	if rich != "" {
+		p.unseen = plain.Hides(strings.ReplaceAll(html.UnescapeString(rich), "\r\n", "\n"))
+		rich = HTMLToText(rich)
+		if strings.TrimSpace(text) == "" {
+			p.Body = rich
+		} else if !slices.Equal(strings.Fields(rich), strings.Fields(CleanText(p.Body))) {
+			p.Rich = rich
+		}
 	}
 	return p, nil
 }
@@ -253,11 +270,64 @@ func WithoutHeaders(raw []byte, names ...string) []byte {
 
 // Mark signs a Message-ID for one agent, so the gateway can later tell that
 // the agent wrote the draft.
-func Mark(key []byte, agent, messageID string) string {
+//
+// The first half covers the Message-ID, so a foreign message is recognized
+// without reading it. The second covers the content, so a draft that the user
+// edited is no longer the agent's.
+func Mark(key []byte, agent string, d *Draft) string {
+	return sign(key, "draft", agent, d.MessageID) + "." + sign(key, "content", agent, content(d))
+}
+
+func sign(key []byte, parts ...string) string {
 	m := hmac.New(sha256.New, key)
-	m.Write([]byte("draft\x00" + agent + "\x00" + messageID))
+	m.Write([]byte(strings.Join(parts, "\x00")))
 	return hex.EncodeToString(m.Sum(nil)[:16])
 }
+
+// content describes what a draft says. Servers may change spaces and lines.
+func content(d *Draft) string {
+	h := sha256.New()
+	put := func(s string) { fmt.Fprintf(h, "%d:%s,", len(s), s) }
+	put(d.MessageID)
+	for _, l := range [][]mail.Address{d.To, d.Cc, d.Bcc} {
+		put(strconv.Itoa(len(l)))
+		for _, a := range l {
+			put(a.Email)
+		}
+	}
+	put(strings.Join(strings.Fields(d.Subject), " "))
+	put(strings.Join(strings.Fields(strings.ToValidUTF8(d.Body, "\uFFFD")), " "))
+	for _, f := range d.Files {
+		put(SafeFilename(f.Name))
+		sum := sha256.Sum256(f.Data)
+		put(string(sum[:]))
+	}
+	return hex.EncodeToString(h.Sum(nil))
+}
+
+// OwnDraft reads a draft that the agent wrote and nobody changed since.
+func OwnDraft(raw, key []byte, agent string) (*Parsed, bool) {
+	h, err := textproto.ReadHeader(bufio.NewReader(bytes.NewReader(raw)))
+	if err != nil {
+		return nil, false
+	}
+	id, _, _ := strings.Cut(h.Get(DraftHeader), ".")
+	if !same(id, sign(key, "draft", agent, cleanID(h.Get("Message-Id")))) {
+		return nil, false
+	}
+	p, err := Parse(raw)
+	if err != nil || p.Rich != "" || !same(p.Mark, Mark(key, agent, &p.Draft)) {
+		return nil, false
+	}
+	return p, true
+}
+
+// plainAddress leaves out quoted names and the characters % ! and |, which some
+// mail servers read as another destination.
+var plainAddress = regexp.MustCompile("^[A-Za-z0-9.#$&'*+/=?^_`{}~-]{1,64}@[A-Za-z0-9.-]{1,253}$")
+
+// Plain reports whether an address has only one possible destination.
+func Plain(email string) bool { return plainAddress.MatchString(email) }
 
 // ParseAddresses reads recipients typed by an agent.
 func ParseAddresses(in []string) ([]mail.Address, error) {
@@ -273,10 +343,11 @@ func ParseAddresses(in []string) ([]mail.Address, error) {
 		for _, a := range l {
 			at := strings.LastIndexByte(a.Address, '@')
 			domain, err := idna.Lookup.ToASCII(a.Address[at+1:])
-			if err != nil || !strings.Contains(domain, ".") {
-				return nil, mail.Invalid(fmt.Sprintf("%.100q is not a valid email address.", s))
+			email := a.Address[:max(at, 0)] + "@" + strings.ToLower(domain)
+			if err != nil || !strings.Contains(domain, ".") || !Plain(email) {
+				return nil, mail.Invalid(fmt.Sprintf("%.100q is not an email address this gateway can send to.", s))
 			}
-			out = append(out, mail.Address{Name: oneLine(a.Name), Email: a.Address[:at] + "@" + strings.ToLower(domain)})
+			out = append(out, mail.Address{Name: plain.Line(a.Name), Email: email})
 		}
 	}
 	return out, nil
@@ -321,8 +392,29 @@ func cleanID(s string) string {
 	return s
 }
 
-// SameMark compares two marks in constant time.
-func SameMark(a, b string) bool { return a != "" && hmac.Equal([]byte(a), []byte(b)) }
+func same(a, b string) bool { return a != "" && hmac.Equal([]byte(a), []byte(b)) }
+
+// Clean removes characters a person can't see from what a review shows, and
+// reports whether there were any.
+func (p *Parsed) Clean() (found bool) {
+	found = p.unseen
+	clean := func(s *string) {
+		found = found || plain.Hides(strings.ReplaceAll(*s, "\r\n", "\n"))
+		*s = plain.Visible(strings.ReplaceAll(*s, "\r\n", "\n"))
+	}
+	clean(&p.Subject)
+	clean(&p.Body)
+	for _, l := range [][]mail.Address{p.To, p.Cc, p.Bcc, p.ReplyTo} {
+		for i := range l {
+			clean(&l[i].Name)
+			clean(&l[i].Email)
+		}
+	}
+	for i := range p.Files {
+		clean(&p.Files[i].Name)
+	}
+	return found
+}
 
 // Outgoing is a stored draft made ready to send.
 type Outgoing struct {
@@ -365,7 +457,7 @@ func Ready(raw []byte, mailbox string, now time.Time) (*Outgoing, error) {
 			return nil, ErrDraft.With(err)
 		}
 		for _, a := range l {
-			if !strings.Contains(a.Address, "@") || strings.ContainsAny(a.Address, "\r\n<> ") {
+			if !Plain(a.Address) {
 				return nil, ErrDraft
 			}
 			if k := strings.ToLower(a.Address); !seen[k] {

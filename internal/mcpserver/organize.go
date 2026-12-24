@@ -96,10 +96,10 @@ type sendIn struct {
 }
 
 type sendOut struct {
-	Status     string    `json:"status" jsonschema:"sent, waiting, rejected, expired or cancelled"`
-	Note       string    `json:"note"`
-	Recipients []Address `json:"recipients,omitempty"`
-	Warning    string    `json:"warning,omitempty"`
+	Status     string   `json:"status" jsonschema:"sent, waiting, rejected, expired or cancelled"`
+	Note       string   `json:"note"`
+	Recipients []string `json:"recipients,omitempty"`
+	Warning    string   `json:"warning,omitempty"`
 }
 
 var statusNotes = map[string]string{
@@ -120,7 +120,7 @@ func (t *tools) addSend() {
 		Description: "Send a message from the user's address. Use only when the user asked for it. Depending on the mail admin's settings it goes out at once or waits until the user approves it; the status says which.",
 		Annotations: &mcp.ToolAnnotations{Title: "Send a message", DestructiveHint: &yes, OpenWorldHint: &yes, IdempotentHint: true},
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, in sendIn) (*mcp.CallToolResult, sendOut, error) {
-		var to []Address
+		var to []string
 		out, err := t.gate.Send(ctx, t.caller, func(ctx context.Context, a *policy.Access) (*policy.Message, error) {
 			if in.Key == "" || len(in.Key) > 200 {
 				return nil, mail.Invalid("idempotency_key is required and at most 200 characters.")
@@ -140,7 +140,7 @@ func (t *tools) addSend() {
 			}
 			m := &policy.Message{Raw: raw, MessageID: d.MessageID, Key: in.Key, Fingerprint: hex.EncodeToString(sum[:])}
 			all := append(append(append([]mail.Address{}, d.To...), d.Cc...), d.Bcc...)
-			to = people(all)
+			to = emails(all)
 			for _, x := range all {
 				m.Recipients = append(m.Recipients, x.Email)
 			}

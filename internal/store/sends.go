@@ -65,14 +65,15 @@ const (
 	day  = 24 * hour
 )
 
-// FindSend returns an earlier send with the same key from the last 24 hours,
-// or nil.
+// FindSend returns an earlier send with the same key, or nil. A key lasts as
+// long as its record: a send can wait for approval for days, and agents ask for
+// its state by repeating the call.
 func (s *Store) FindSend(ctx context.Context, grant, key, fingerprint string) (*Send, error) {
 	return s.findSend(ctx, s.db, grant, key, fingerprint)
 }
 
 func (s *Store) findSend(ctx context.Context, q querier, grant, key, fingerprint string) (*Send, error) {
-	old, err := scanSend(q.QueryRowContext(ctx, "SELECT "+sendColumns+" FROM sends WHERE grant_id = ? AND idem_key = ? AND created_at > ?", grant, key, s.unix()-day))
+	old, err := scanSend(q.QueryRowContext(ctx, "SELECT "+sendColumns+" FROM sends WHERE grant_id = ? AND idem_key = ?", grant, key))
 	if errors.Is(err, ErrNotFound) {
 		return nil, nil
 	}
@@ -104,9 +105,6 @@ func (s *Store) StartSend(ctx context.Context, n Send, limit int) (earlier *Send
 		}
 		if used >= limit {
 			return ErrLimit
-		}
-		if _, err := tx.ExecContext(ctx, "UPDATE sends SET idem_key = NULL WHERE grant_id = ? AND idem_key = ?", n.Grant, n.Key); err != nil {
-			return err
 		}
 		_, err := tx.ExecContext(ctx, "INSERT INTO sends (id, grant_id, mailbox, client_name, idem_key, fingerprint, state, message_id, created_at, counted_at) VALUES (?, ?, ?, ?, ?, ?, 'started', ?, ?, ?)",
 			n.ID, n.Grant, n.Mailbox, n.ClientName, n.Key, n.Fingerprint, n.MessageID, now, now)

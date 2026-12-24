@@ -5,4 +5,4 @@
 <main class="main">{{if .Notice}}<p class="note" role="status">{{.Notice}}</p>{{end}}{{if .Problem}}<p class="note bad" role="alert">{{.Problem}}</p>{{end}}
 {{template "content" .}}</main></div>{{end}}
 
-{{define "people"}}{{range $i, $a := .}}{{if $i}}, {{end}}{{if .Name}}{{.Name}} &lt;{{.Email}}&gt;{{else}}{{.Email}}{{end}}{{end}}{{end}}
+{{define "people"}}{{range $i, $a := .}}{{if $i}}, {{end}}{{if .Name}}<bdi>{{.Name}}</bdi> &lt;<bdi>{{.Email}}</bdi>&gt;{{else}}<bdi>{{.Email}}</bdi>{{end}}{{end}}{{end}}

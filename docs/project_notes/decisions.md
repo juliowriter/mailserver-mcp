@@ -4,6 +4,10 @@ Log of key design decisions and their rationale. Add new entries at the top.
 
 ---
 
+## 2026-12 — Agents Read the HTML Version
+
+Messages often have an HTML and a plain version, and a sender can put different texts into them. People see the HTML one, so agents get it too. Otherwise a sender could give an agent instructions that the person never sees. The price: text from HTML is sometimes laid out less neatly than the plain version.
+
 ## 2026-12 — A Retired Token Ends Access
 
 After a retry, two pairs of tokens exist. Deleting the first pair would be simpler, but if a thief made the retry, the real app would lose its access and the thief would keep it. So the pair that isn't used is retired instead, and its use ends the grant.

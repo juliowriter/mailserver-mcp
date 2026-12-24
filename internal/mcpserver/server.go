@@ -85,6 +85,15 @@ type Address struct {
 	Email string `json:"email"`
 }
 
+// emails leaves out the names, which other people chose.
+func emails(in []mail.Address) []string {
+	out := make([]string, len(in))
+	for i, a := range in {
+		out[i] = a.Email
+	}
+	return out
+}
+
 func people(in []mail.Address) []Address {
 	const most = 100
 	var out []Address
