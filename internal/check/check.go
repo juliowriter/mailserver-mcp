@@ -39,6 +39,9 @@ type Result struct {
 	Expires time.Time // certificate expiry, for TLS results
 }
 
+// loginFix is the advice after a refused login.
+const loginFix = "Check the address and password. Many providers refuse the webmail password here and want an app password, which you create in their mail settings. Some servers want only the part before the @ as login name."
+
 // Server runs every test for one mail server. With an account it also logs in
 // and looks at the capabilities offered after login.
 func Server(ctx context.Context, s *config.Server, acct *mail.Account) []Result {
@@ -59,7 +62,7 @@ func Server(ctx context.Context, s *config.Server, acct *mail.Account) []Result 
 		return "server answers; no login tested", nil
 	})
 	if r.Level == Fail && errors.Is(r.err, mail.ErrAuth) {
-		r.Fix = "Check the address and password. Some providers need an app password. Some servers want only the part before the @: set username_format to local_part."
+		r.Fix = loginFix
 	} else if r.Level == Fail {
 		r.Fix = fmt.Sprintf("Check that %s answers IMAP on port %d with imap_tls = %q, and that a firewall doesn't block this machine.", s.IMAPHost, s.IMAPPort, s.IMAPTLS)
 	}
@@ -79,7 +82,9 @@ func Server(ctx context.Context, s *config.Server, acct *mail.Account) []Result 
 		}
 		return fmt.Sprintf("server answers; messages up to %.1f MB", float64(n)/1e6), nil
 	})
-	if r.Level == Fail {
+	if r.Level == Fail && errors.Is(r.err, mail.ErrAuth) {
+		r.Fix = loginFix
+	} else if r.Level == Fail {
 		r.Fix = fmt.Sprintf("Check that %s answers on port %d with smtp_tls = %q. Many hosting providers block outgoing 465 and 587; ask yours to open them.", s.SMTPHost, s.SMTPPort, s.SMTPTLS)
 	}
 	return append(out, r.Result)
