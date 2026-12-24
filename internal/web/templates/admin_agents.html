@@ -1,0 +1,10 @@
+{{define "body"}}{{template "admin" .}}{{end}}
+{{define "content"}}{{$owner := .Owner}}<div class="head"><div><h1>Agents</h1><p class="soft">Apps that people on this server connected.</p></div></div>
+<div class="table"><table><thead><tr><th>App</th><th class="num">Users</th><th>Last connected</th><th>State</th><th></th></tr></thead>
+<tbody>{{range .Data.Clients}}<tr><td class="wrap">{{.Name}}<br><span class="soft small mono">{{.ID}}</span>{{if eq .Kind "registered"}}<br><span class="soft small">Registered itself; the name is not verified.</span>{{end}}</td><td class="num">{{.Users}}</td><td class="fit">{{ago .UsedAt}}</td>
+<td>{{if eq .Status "blocked"}}<span class="tag bad">blocked</span>{{else if eq .Status "waiting"}}<span class="tag warn">waiting</span>{{else}}<span class="tag good">allowed</span>{{end}}</td>
+<td class="fit">{{if $owner}}<form method="post" action="/admin/agents/status"><input type="hidden" name="id" value="{{.ID}}">{{if or (eq .Status "blocked") (eq .Status "waiting")}}<button name="status" value="allowed">Allow</button> {{end}}{{if ne .Status "blocked"}}<button class="danger" name="status" value="blocked">Block</button>{{end}}</form>{{end}}</td></tr>
+{{else}}<tr><td colspan="5" class="empty">No app has connected yet.</td></tr>{{end}}</tbody></table></div>
+<h2>New apps</h2>
+<div class="card"><p>{{if .Data.Strict}}An owner must allow each new app before anyone can connect it.{{else}}People can connect any app.{{end}}</p>
+{{if $owner}}<form method="post" action="/admin/agents/new">{{if .Data.Strict}}<button class="quiet" name="on" value="0">Allow new apps at once</button>{{else}}<button class="quiet" name="on" value="1">Require approval for new apps</button>{{end}}</form>{{end}}</div>{{end}}

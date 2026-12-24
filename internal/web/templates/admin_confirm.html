@@ -1,0 +1,9 @@
+{{define "head"}}<script src="/static/passkey.js" defer></script>{{end}}
+{{define "body"}}{{template "admin" .}}{{end}}
+{{define "content"}}<div class="card form" data-passkey="confirm">
+<h1>Confirm with your passkey</h1>
+<p>{{.Data.What}}. This needs your passkey again.</p>
+<p class="note bad" data-message role="alert" hidden></p>
+<div class="actions"><button type="button" data-start>Confirm</button><a class="button quiet" href="/admin">Cancel</a></div>
+<form id="again" method="post" action="{{.Data.Action}}" hidden>{{range .Data.Fields}}<input type="hidden" name="{{.Name}}" value="{{.Value}}">{{end}}</form>
+</div>{{end}}

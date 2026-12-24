@@ -1,0 +1,10 @@
+{{define "head"}}<script src="/static/passkey.js" defer></script>{{end}}
+{{define "body"}}<main class="narrow">{{template "brand"}}
+<div class="card" data-passkey="login" data-next="{{.Next}}">
+<h1>Admin sign-in</h1>
+<p class="soft">Use the passkey you created when you set up your account.</p>
+<p class="note bad" data-message role="alert" hidden></p>
+<button type="button" data-start>Sign in with a passkey</button>
+</div>
+<p class="small soft">Lost your passkey? On the server, run <code>mailserver-mcp admin create</code> with your name to get a new setup link.</p>
+</main>{{end}}

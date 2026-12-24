@@ -1,0 +1,7 @@
+{{define "head"}}<script src="/static/app.js" defer></script>{{end}}
+{{define "body"}}{{template "portal" .}}{{end}}
+{{define "content"}}<div class="head"><div><h1>My agents</h1><p class="soft">Apps that can use your mailbox.</p></div></div>
+<div class="table"><table><thead><tr><th>Agent</th><th>May</th><th>Connected</th><th>Last used</th><th></th></tr></thead><tbody>
+{{range .Data.Agents}}<tr><td>{{.ClientName}}</td><td>{{.May}}</td><td class="fit">{{date .CreatedAt}}</td><td class="fit">{{ago .UsedAt}}</td><td class="fit"><form method="post" action="/portal/agents/revoke"><input type="hidden" name="grant" value="{{.ID}}"><button class="danger" data-ask="End this agent's access? Messages it is waiting to send are cancelled.">Revoke</button></form></td></tr>
+{{else}}<tr><td colspan="5" class="empty">No agent is connected.</td></tr>{{end}}</tbody></table></div>
+<h2>Connect an agent</h2><div class="card"><p>In your AI app, add a custom connector with this address, then sign in with your mail password when asked.</p><p class="mono wrap">{{.Data.Resource}}</p></div>{{end}}

@@ -1,0 +1,5 @@
+{{define "body"}}{{template "portal" .}}{{end}}
+{{define "content"}}<div class="head"><div><h1>Activity</h1><p class="soft">What agents did in your mailbox.</p></div></div>
+<div class="table"><table><thead><tr><th>Time</th><th>Agent</th><th>Action</th><th>Folder</th><th class="num">Messages</th><th>Result</th></tr></thead><tbody>
+{{range .Data}}<tr><td class="fit">{{date .At}}</td><td>{{.ClientName}}</td><td class="mono">{{.Tool}}{{if .Recipients}}<br><span class="soft small wrap">to {{join .Recipients ", "}}</span>{{end}}</td><td>{{.Folder}}</td><td class="num">{{.Count}}</td><td>{{template "result" .Result}}</td></tr>
+{{else}}<tr><td colspan="6" class="empty">No activity yet.</td></tr>{{end}}</tbody></table></div>{{end}}

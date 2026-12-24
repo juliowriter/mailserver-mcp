@@ -1,0 +1,8 @@
+{{define "portal"}}<div class="shell"><header class="side">{{template "brand"}}
+<nav aria-label="Portal"><a href="/portal"{{if eq .Page "approvals"}} aria-current="page"{{end}}>Approvals{{if .Waiting}} <span class="count">{{.Waiting}}</span>{{end}}</a>
+<a href="/portal/agents"{{if eq .Page "agents"}} aria-current="page"{{end}}>My agents</a><a href="/portal/activity"{{if eq .Page "activity"}} aria-current="page"{{end}}>Activity</a></nav>
+<div class="who small"><span>{{.Mailbox}}</span><form method="post" action="/portal/logout"><button class="quiet small">Sign out</button></form></div></header>
+<main class="main">{{if .Notice}}<p class="note" role="status">{{.Notice}}</p>{{end}}{{if .Problem}}<p class="note bad" role="alert">{{.Problem}}</p>{{end}}
+{{template "content" .}}</main></div>{{end}}
+
+{{define "people"}}{{range $i, $a := .}}{{if $i}}, {{end}}{{if .Name}}{{.Name}} &lt;{{.Email}}&gt;{{else}}{{.Email}}{{end}}{{end}}{{end}}

@@ -1,0 +1,11 @@
+{{define "head"}}<script src="/static/app.js" defer></script>{{end}}
+{{define "body"}}{{template "admin" .}}{{end}}
+{{define "content"}}<div class="head"><div><h1>Overview</h1>
+<p class="soft">{{.Data.Mailboxes}} mailbox{{if ne .Data.Mailboxes 1}}es{{end}} with {{.Data.Agents}} connected agent{{if ne .Data.Agents 1}}s{{end}}</p></div>
+{{if .Owner}}<form method="post" action="/admin/pause">{{if .Paused}}<button name="on" value="0">Resume all agents</button>{{else}}<button class="danger" name="on" value="1" data-ask="Pause every agent on this server?">Pause all agents</button>{{end}}</form>{{end}}</div>
+{{if .Data.Waiting}}<p class="note warn">{{.Data.Waiting}} new app{{if ne .Data.Waiting 1}}s{{end}} waiting for your decision. <a href="/admin/agents">Review</a></p>{{end}}
+<div class="table"><table><thead><tr><th>Last</th><th class="num">Tool calls</th><th class="num">Messages sent</th><th class="num">Failures</th></tr></thead>
+<tbody>{{range .Data.Periods}}<tr><td>{{.Name}}</td><td class="num">{{.Calls}}</td><td class="num">{{.Sends}}</td><td class="num">{{.Failures}}</td></tr>{{end}}</tbody></table></div>
+<h2>Latest activity</h2>
+{{template "activity" .Data.Recent}}
+<p class="small soft">You see who did what, never subjects, text or attachments. Version {{.Version}}.</p>{{end}}

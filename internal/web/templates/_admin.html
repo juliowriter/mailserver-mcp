@@ -1,0 +1,29 @@
+{{define "admin"}}<div class="shell">
+<header class="side">{{template "brand"}}
+<nav aria-label="Dashboard">
+<a href="/admin"{{if eq .Page "overview"}} aria-current="page"{{end}}>Overview</a>
+<a href="/admin/users"{{if or (eq .Page "users") (eq .Page "user")}} aria-current="page"{{end}}>Users</a>
+{{if ne .Admin.Role "domain"}}<a href="/admin/agents"{{if eq .Page "agents"}} aria-current="page"{{end}}>Agents</a>{{end}}
+<a href="/admin/policies"{{if or (eq .Page "policies") (eq .Page "policy")}} aria-current="page"{{end}}>Policies</a>
+<a href="/admin/activity"{{if eq .Page "activity"}} aria-current="page"{{end}}>Activity</a>
+{{if ne .Admin.Role "domain"}}<a href="/admin/health"{{if eq .Page "health"}} aria-current="page"{{end}}>Health</a>
+<a href="/admin/admins"{{if eq .Page "admins"}} aria-current="page"{{end}}>Admins</a>{{end}}
+</nav>
+<div class="who small"><span>{{.Admin.Name}}<br><span class="soft">{{template "role" .Admin.Role}}</span></span>
+<form method="post" action="/admin/logout"><button class="quiet small">Sign out</button></form></div>
+</header>
+<main class="main">
+{{if .Paused}}<p class="note warn">All agents are paused. No agent can use any mailbox.</p>{{end}}
+{{if .Notice}}<p class="note" role="status">{{.Notice}}</p>{{end}}
+{{template "content" .}}
+</main>
+</div>{{end}}
+
+{{define "role"}}{{if eq . "owner"}}Owner{{else if eq . "domain"}}Domain admin{{else}}Viewer{{end}}{{end}}
+
+{{define "result"}}{{if eq . "ok"}}<span class="tag good">ok</span>{{else if or (eq . "waiting") (eq . "repeated")}}<span class="tag">{{.}}</span>{{else}}<span class="tag bad">{{.}}</span>{{end}}{{end}}
+
+{{define "activity"}}<div class="table"><table>
+<thead><tr><th>Time</th><th>User</th><th>Agent</th><th>Tool</th><th>Folder</th><th class="num">Messages</th><th>Result</th></tr></thead>
+<tbody>{{range .}}<tr><td class="fit" title="{{date .At}}">{{ago .At}}</td><td class="wrap">{{.Mailbox}}</td><td>{{.ClientName}}</td><td class="mono">{{.Tool}}{{if .Recipients}}<br><span class="soft small wrap">to {{join .Recipients ", "}}</span>{{end}}</td><td>{{.Folder}}</td><td class="num">{{.Count}}</td><td>{{template "result" .Result}}</td></tr>
+{{else}}<tr><td colspan="7" class="empty">No activity yet.</td></tr>{{end}}</tbody></table></div>{{end}}
