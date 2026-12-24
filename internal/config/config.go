@@ -55,6 +55,8 @@ type Server struct {
 	SaveSent   *bool    `toml:"save_sent" json:"save_sent,omitempty"`
 	CAFile     string   `toml:"ca_file" json:"-"`
 	Folders    Folders  `toml:"folders" json:"folders"`
+	// Preset is the provider whose settings filled in the form.
+	Preset string `toml:"-" json:"preset,omitempty"`
 
 	// Set by the registry, not by a setting.
 	ID       string `toml:"-" json:"-"`

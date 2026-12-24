@@ -1,0 +1,19 @@
+# Settings of mail providers, taken from their own documentation. A preset only
+# fills in a form: every server keeps its own copy of the values.
+
+[[preset]]
+id              = "namecheap-privateemail"
+name            = "Namecheap Private Email"
+imap_host       = "mail.privateemail.com"
+imap_port       = 993
+imap_tls        = "implicit"
+smtp_host       = "mail.privateemail.com"
+smtp_port       = 465
+smtp_tls        = "implicit"
+username_format = "email"
+save_sent       = true
+app_password    = "required"
+mx_suffixes     = ["privateemail.com"]
+setup_note      = "Turn on IMAP and SMTP under \"Connect third-party apps\" in the Private Email settings, and create an application password there."
+docs_url        = "https://www.namecheap.com/support/knowledgebase/article.aspx/1179"
+verified_on     = "2026-12-24"
