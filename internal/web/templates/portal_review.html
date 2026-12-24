@@ -1,0 +1,9 @@
+{{define "body"}}{{template "portal" .}}{{end}}
+{{define "content"}}{{$d := .Data}}<div class="head"><div><h1 class="wrap">{{if $d.Draft}}{{if $d.Draft.Subject}}{{$d.Draft.Subject}}{{else}}(no subject){{end}}{{else}}Message{{end}}</h1><p class="soft">{{$d.Send.ClientName}} asked to send this {{ago $d.Send.CreatedAt}}</p></div></div>
+{{if $d.Draft}}{{if $d.Changed}}<p class="note warn">This draft was edited after the agent asked. Below is the current version.</p>{{end}}
+<div class="card"><dl class="facts"><div><dt>From</dt><dd>{{.Mailbox}}</dd></div><div><dt>To</dt><dd>{{template "people" $d.Draft.To}}</dd></div>{{if $d.Draft.Cc}}<div><dt>Cc</dt><dd>{{template "people" $d.Draft.Cc}}</dd></div>{{end}}{{if $d.Draft.Bcc}}<div><dt>Bcc</dt><dd>{{template "people" $d.Draft.Bcc}}</dd></div>{{end}}</dl>
+<div class="message">{{$d.Draft.Body}}</div>
+{{if $d.Draft.Files}}<h2>Attachments</h2><ul class="files">{{range $i, $f := $d.Draft.Files}}<li><a href="/portal/send/{{$d.Send.ID}}/file/{{$i}}">{{if $f.Name}}{{$f.Name}}{{else}}attachment{{end}}</a> <span class="soft small">{{$f.Type}}, {{size (len $f.Data)}}</span></li>{{end}}</ul>{{end}}
+<form method="post" action="/portal/send/{{$d.Send.ID}}"><input type="hidden" name="seen" value="{{$d.Hash}}"><div class="actions"><button name="action" value="approve">Approve and send</button>{{if $d.Webmail}}<a class="button quiet" href="{{$d.Webmail}}" target="_blank" rel="noopener">Edit in webmail</a>{{end}}<button class="danger" name="action" value="reject">Reject</button></div></form></div>
+<p class="small soft">If you reject it, the draft stays in your Drafts folder.</p>
+{{else}}<form method="post" action="/portal/send/{{$d.Send.ID}}"><button class="danger" name="action" value="reject">Remove from this list</button></form>{{end}}{{end}}

@@ -22,6 +22,7 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/auth"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
+	"github.com/juliowriter/mailserver-mcp/internal/admin"
 	"github.com/juliowriter/mailserver-mcp/internal/approval"
 	"github.com/juliowriter/mailserver-mcp/internal/audit"
 	"github.com/juliowriter/mailserver-mcp/internal/config"
@@ -31,6 +32,7 @@ import (
 	"github.com/juliowriter/mailserver-mcp/internal/mcpserver"
 	"github.com/juliowriter/mailserver-mcp/internal/oauth"
 	"github.com/juliowriter/mailserver-mcp/internal/policy"
+	"github.com/juliowriter/mailserver-mcp/internal/portal"
 	"github.com/juliowriter/mailserver-mcp/internal/signin"
 	"github.com/juliowriter/mailserver-mcp/internal/store"
 	"github.com/juliowriter/mailserver-mcp/internal/vault"
@@ -58,6 +60,12 @@ type App struct {
 	sizes   sync.Map // *config.Server -> sizeEntry
 	host    string
 	handler http.Handler
+	admin   http.Handler // set when the dashboard has its own address
+	dash    *admin.Dashboard
+	portal  *portal.Portal
+
+	healthMu sync.Mutex
+	health   admin.Health
 }
 
 type sizeEntry struct {
@@ -93,7 +101,43 @@ func New(ctx context.Context, cfg *config.Config, log *slog.Logger, version stri
 	a.OAuth = &oauth.Server{Store: st, Vault: v, Pages: pages, SignIn: a.signin, Log: log, PublicURL: cfg.PublicURL,
 		Registration: cfg.OAuth.AllowDynamicRegistration, ClientIP: a.clientIP, Admit: a.admit, Revoked: a.pool.CloseKey}
 	a.OAuth.Init()
-	a.handler = a.routes(strings.HasPrefix(cfg.PublicURL, "https:"))
+	https := strings.HasPrefix(cfg.PublicURL, "https:")
+	key := ""
+	if cfg.Webmail.KeyFile != "" {
+		b, err := os.ReadFile(cfg.Webmail.KeyFile)
+		if key = strings.TrimSpace(string(b)); err == nil && len(key) < 32 {
+			err = errors.New("the key must have at least 32 characters")
+		}
+		if err != nil {
+			return nil, errors.Join(fmt.Errorf("webmail key_file: %w", err), st.Close())
+		}
+	}
+	a.portal = &portal.Portal{Store: st, Vault: v, Pages: pages, Log: log, SignIn: a.signin, Sends: a.sends, ClientIP: a.clientIP,
+		Resource: a.OAuth.Resource(), Webmail: cfg.Webmail.URL, Key: key, HTTPS: https, Close: a.pool.CloseKey, Revoke: a.OAuth.End,
+		Box: func(key string, acct mail.Account) (mail.Mailbox, error) {
+			srv, ok := cfg.ServerFor(acct.Address)
+			if !ok {
+				return nil, mail.ErrAuth
+			}
+			return a.pool.Mailbox(key, srv, acct), nil
+		}}
+	a.dash = &admin.Dashboard{Store: st, Pages: pages, Log: log, URL: cfg.AdminURL, ClientIP: a.clientIP, Version: version, Revoke: a.OAuth.End, Health: a.Health,
+		Serves: func(domain string) bool { _, ok := cfg.ServerFor("x@" + domain); return ok }}
+	if err := a.dash.Init(); err != nil {
+		return nil, errors.Join(fmt.Errorf("dashboard: %w", err), st.Close())
+	}
+	a.handler = a.routes(https)
+	if cfg.AdminListen != "" {
+		mux := http.NewServeMux()
+		a.dash.Routes(mux)
+		mux.Handle("GET /static/", web.Static())
+		mux.Handle("GET /{$}", http.RedirectHandler("/admin", http.StatusSeeOther))
+		au, err := url.Parse(cfg.AdminURL)
+		if err != nil {
+			return nil, errors.Join(err, st.Close())
+		}
+		a.admin = a.recoverer(onlyHost(au.Host, web.Secure(au.Scheme == "https", mux)))
+	}
 	return a, nil
 }
 
@@ -138,9 +182,13 @@ func (a *App) routes(https bool) http.Handler {
 	mux, pages := http.NewServeMux(), http.NewServeMux()
 	a.OAuth.Routes(mux, pages)
 	pages.Handle("GET /static/", web.Static())
+	a.portal.Routes(pages)
+	if a.cfg.AdminListen == "" {
+		a.dash.Routes(pages)
+	}
 	pages.HandleFunc("GET /{$}", func(w http.ResponseWriter, _ *http.Request) {
 		a.pages.Say(w, http.StatusOK, web.Message{Title: "Mailserver MCP", Heading: "Connect an AI agent to your mailbox",
-			Text: "In your AI app, add a custom connector with this address: " + a.OAuth.Resource()})
+			Text: "In your AI app, add a custom connector with this address: " + a.OAuth.Resource(), Link: "/portal", LinkText: "Manage your agents"})
 	})
 	pages.HandleFunc("/", func(w http.ResponseWriter, _ *http.Request) {
 		a.pages.Say(w, http.StatusNotFound, web.Message{Heading: "Page not found", Text: "Check the address and try again."})
@@ -150,14 +198,14 @@ func (a *App) routes(https bool) http.Handler {
 
 	top := http.NewServeMux()
 	top.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) { _, _ = io.WriteString(w, "ok\n") })
-	top.Handle("/", a.onlyHost(mux))
+	top.Handle("/", onlyHost(a.host, mux))
 	return a.recoverer(top)
 }
 
 // onlyHost refuses requests for other names, which defeats DNS rebinding.
-func (a *App) onlyHost(next http.Handler) http.Handler {
+func onlyHost(host string, next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if !strings.EqualFold(r.Host, a.host) {
+		if !strings.EqualFold(r.Host, host) {
 			http.Error(w, "This server answers only at its own address.", http.StatusMisdirectedRequest)
 			return
 		}
@@ -296,15 +344,25 @@ func (a *App) maxMessage(ctx context.Context, srv *config.Server) int64 {
 
 // Run listens until ctx ends.
 func (a *App) Run(ctx context.Context) error {
-	srv := &http.Server{Handler: a.handler, ReadHeaderTimeout: 10 * time.Second, ReadTimeout: 2 * time.Minute, WriteTimeout: 5 * time.Minute,
-		IdleTimeout: 2 * time.Minute, MaxHeaderBytes: 64 << 10, ErrorLog: slog.NewLogLogger(a.log.Handler(), slog.LevelDebug)}
-	l, err := (&net.ListenConfig{}).Listen(ctx, "tcp", a.cfg.Listen)
-	if err != nil {
-		return err
+	var servers []*http.Server
+	done := make(chan error, 2)
+	for _, x := range []struct {
+		address, url string
+		h            http.Handler
+	}{{a.cfg.Listen, a.cfg.PublicURL, a.handler}, {a.cfg.AdminListen, a.cfg.AdminURL, a.admin}} {
+		if x.address == "" {
+			continue
+		}
+		srv := &http.Server{Handler: x.h, ReadHeaderTimeout: 10 * time.Second, ReadTimeout: 2 * time.Minute, WriteTimeout: 5 * time.Minute,
+			IdleTimeout: 2 * time.Minute, MaxHeaderBytes: 64 << 10, ErrorLog: slog.NewLogLogger(a.log.Handler(), slog.LevelDebug)}
+		l, err := (&net.ListenConfig{}).Listen(ctx, "tcp", x.address)
+		if err != nil {
+			return err
+		}
+		a.log.Info("listening", "address", x.address, "url", x.url, "version", a.version)
+		servers = append(servers, srv)
+		go func() { done <- srv.Serve(l) }()
 	}
-	a.log.Info("listening", "address", a.cfg.Listen, "url", a.cfg.PublicURL, "version", a.version)
-	done := make(chan error, 1)
-	go func() { done <- srv.Serve(l) }()
 	go a.maintain(ctx)
 	select {
 	case err := <-done:
@@ -312,9 +370,13 @@ func (a *App) Run(ctx context.Context) error {
 	case <-ctx.Done():
 	}
 	a.log.Info("stopping")
+	var err error
 	stop, cancel := context.WithTimeout(context.WithoutCancel(ctx), 20*time.Second)
 	defer cancel()
-	return srv.Shutdown(stop)
+	for _, s := range servers {
+		err = errors.Join(err, s.Shutdown(stop))
+	}
+	return err
 }
 
 // maintain removes expired secrets and notices grants that the command line
@@ -353,5 +415,5 @@ func (a *App) Maintain(ctx context.Context) error {
 	for _, id := range ended {
 		a.pool.CloseKey(id)
 	}
-	return errors.Join(err, a.Store.CleanSends(ctx), a.Store.CleanActivity(ctx))
+	return errors.Join(err, a.Store.CleanSends(ctx), a.Store.CleanActivity(ctx), a.Store.CleanWeb(ctx))
 }

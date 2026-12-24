@@ -60,7 +60,7 @@ func (f ActivityFilter) where() (string, []any) {
 		add("tool = ?", f.Tool)
 	}
 	if f.Result == "failed" {
-		add("result NOT IN ('ok', 'waiting')")
+		add("result NOT IN ('ok', 'waiting', 'repeated')")
 	} else if f.Result != "" {
 		add("result = ?", f.Result)
 	}

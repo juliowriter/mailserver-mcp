@@ -20,6 +20,7 @@ Usage: mailserver-mcp <command> [options]
   serve     run the service for a whole mail server
   stdio     serve one mailbox to a local agent; credentials come from the environment
   check     test DNS, TLS, IMAP and SMTP, and explain what is wrong
+  admin     create or recover a dashboard admin
   grants    list or revoke connected agents
   policy    export or import policies as a file
   backup    copy the database while the service runs
@@ -31,7 +32,7 @@ Run "mailserver-mcp <command> -h" for a command's options.
 type command func(ctx context.Context, args []string) error
 
 var commands = map[string]command{
-	"serve": runServe, "stdio": runStdio, "check": runCheck, "grants": runGrants, "policy": runPolicy, "backup": runBackup, "version": runVersion,
+	"serve": runServe, "stdio": runStdio, "check": runCheck, "admin": runAdmin, "grants": runGrants, "policy": runPolicy, "backup": runBackup, "version": runVersion,
 }
 
 // errReported means the command already told the user what went wrong.

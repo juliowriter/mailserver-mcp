@@ -1,0 +1,14 @@
+{{define "body"}}{{template "admin" .}}{{end}}
+{{define "content"}}{{$q := .Data.Q}}<div class="head"><h1>Activity</h1>
+<form method="post" action="/admin/activity/export">{{range $k, $v := $q}}<input type="hidden" name="{{$k}}" value="{{$v}}">{{end}}<button class="quiet">Export to CSV</button></form></div>
+<form class="filters" method="get">
+<div><label for="user">User</label><input id="user" name="user" type="text" value="{{$q.user}}"></div>
+<div><label for="agent">Agent</label><input id="agent" name="agent" type="text" value="{{$q.agent}}"></div>
+<div><label for="tool">Tool</label><select id="tool" name="tool"><option value="">All</option>{{range .Data.Tools}}<option{{if eq . $q.tool}} selected{{end}}>{{.}}</option>{{end}}</select></div>
+<div><label for="result">Result</label><select id="result" name="result"><option value="">All</option><option value="ok"{{if eq $q.result "ok"}} selected{{end}}>ok</option><option value="waiting"{{if eq $q.result "waiting"}} selected{{end}}>waiting</option><option value="failed"{{if eq $q.result "failed"}} selected{{end}}>failed</option></select></div>
+<div><label for="from">From</label><input id="from" type="date" name="from" value="{{$q.from}}"></div><div><label for="to">To</label><input id="to" type="date" name="to" value="{{$q.to}}"></div>
+<button class="quiet">Filter</button></form>
+{{template "activity" .Data.Rows}}
+{{if .Data.Next}}<div class="actions"><a class="button quiet" href="{{.Data.Next}}">Older</a></div>{{end}}
+<h2>Keep for</h2>
+{{if .Owner}}<form class="filters" method="post" action="/admin/activity/retention"><div><label for="days">Days</label><input id="days" type="number" name="days" min="1" max="3650" value="{{.Data.Days}}"></div><button class="quiet">Save</button></form>{{else}}<p>{{.Data.Days}} days</p>{{end}}{{end}}

@@ -1,0 +1,10 @@
+{{define "body"}}{{template "admin" .}}{{end}}
+{{define "content"}}<div class="head"><div><h1>Policies</h1><p class="soft">A mailbox policy wins over its domain's, which wins over the one for everyone.</p></div></div>
+<h2>Everyone</h2>
+<div class="card">{{template "policy_facts" .Data.Global}}
+{{if .Data.Locked}}<p class="small">Locked: {{.Data.Locked}}. Domains and mailboxes can only be stricter there.</p>{{end}}
+{{if .Owner}}<a class="button quiet" href="/admin/policies/edit">Change</a>{{end}}</div>
+<h2>Domains</h2>{{template "policy_table" (dict "Rows" .Data.Domains "Manages" .Manages)}}
+<h2>Mailboxes</h2>{{template "policy_table" (dict "Rows" .Data.Mailboxes "Manages" .Manages)}}
+{{if .Manages}}<h2>Add a policy</h2>
+<form class="filters" method="get" action="/admin/policies/edit"><div><label for="level">Domain or address</label><input id="level" name="level" type="text" required placeholder="Domain or address" value="{{if .Data.Mine}}{{index .Data.Mine 0}}{{end}}"></div><button class="quiet">Continue</button></form>{{end}}{{end}}

@@ -15,3 +15,7 @@ test/integration/run.sh dovecot   # needs Docker; also: stalwart
 - Passwords, tokens, subjects and bodies are never logged.
 
 Every sending rule needs a test proving that it blocks. Contributions are accepted under Apache-2.0.
+
+## Trying the web pages
+
+`MSM_DEMO=/tmp/demo.txt go test -run TestDemo -timeout 0 ./internal/app` starts everything with sample mail and data. The file receives, line by line: the address, a setup link for an owner, a mailbox address, its password, and a link to the consent page. Delete the file to stop.

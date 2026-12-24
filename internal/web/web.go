@@ -5,6 +5,7 @@ package web
 import (
 	"bytes"
 	"embed"
+	"fmt"
 	"html/template"
 	"io/fs"
 	"log/slog"
@@ -53,6 +54,22 @@ var funcs = template.FuncMap{
 	"ago":  Ago,
 	"date": func(t time.Time) string { return t.UTC().Format("2006-01-02 15:04 UTC") },
 	"join": strings.Join,
+	"dict": func(kv ...any) map[string]any {
+		m := map[string]any{}
+		for i := 0; i+1 < len(kv); i += 2 {
+			m[fmt.Sprint(kv[i])] = kv[i+1]
+		}
+		return m
+	},
+	"size": func(n int) string {
+		switch {
+		case n < 1000:
+			return fmt.Sprintf("%d bytes", n)
+		case n < 1000_000:
+			return fmt.Sprintf("%d KB", (n+500)/1000)
+		}
+		return fmt.Sprintf("%.1f MB", float64(n)/1e6)
+	},
 }
 
 // Ago describes a past time in a few words.
@@ -65,7 +82,7 @@ func Ago(t time.Time) string {
 		if n == 1 {
 			return "1 " + s + " ago"
 		}
-		return itoa(n) + " " + s + "s ago"
+		return fmt.Sprintf("%d %ss ago", n, s)
 	}
 	switch {
 	case d < time.Minute:
@@ -79,29 +96,8 @@ func Ago(t time.Time) string {
 	}
 }
 
-func itoa(n int) string {
-	var b [20]byte
-	i := len(b)
-	for {
-		i--
-		b[i] = byte('0' + n%10) //nolint:gosec // a digit
-		if n /= 10; n == 0 {
-			return string(b[i:])
-		}
-	}
-}
-
 // Render writes a page.
 func (p *Pages) Render(w http.ResponseWriter, status int, page string, data any) {
-	p.block(w, status, page, "layout", data)
-}
-
-// Fragment writes one named block of a page, for htmx.
-func (p *Pages) Fragment(w http.ResponseWriter, status int, page, block string, data any) {
-	p.block(w, status, page, block, data)
-}
-
-func (p *Pages) block(w http.ResponseWriter, status int, page, block string, data any) {
 	t := p.pages[page]
 	var b bytes.Buffer
 	if t == nil {
@@ -109,7 +105,7 @@ func (p *Pages) block(w http.ResponseWriter, status int, page, block string, dat
 		http.Error(w, "Something went wrong.", http.StatusInternalServerError)
 		return
 	}
-	if err := t.ExecuteTemplate(&b, block, data); err != nil {
+	if err := t.ExecuteTemplate(&b, "layout", data); err != nil {
 		p.log.Error("render page", "page", page, "error", err)
 		http.Error(w, "Something went wrong.", http.StatusInternalServerError)
 		return

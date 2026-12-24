@@ -1,0 +1,6 @@
+{{define "policy_facts"}}<dl class="facts small"><div><dt>Sending</dt><dd>{{.Mode}}</dd></div><div><dt>Permissions</dt><dd>{{.Scopes}}</dd></div>
+<div><dt>Limits</dt><dd>{{.MaxRecipients}} recipients for each message, {{.Sends}} messages in an hour</dd></div><div><dt>Recipients</dt><dd>{{.Recipients}}</dd></div></dl>{{end}}
+
+{{define "policy_table"}}<div class="table"><table><thead><tr><th>For</th><th>Sending</th><th>Permissions</th><th>Limits</th><th>Recipients</th><th></th></tr></thead>
+<tbody>{{range .Rows}}<tr><td class="wrap">{{.Level}}</td><td>{{.Mode}}</td><td>{{.Scopes}}</td><td>{{.MaxRecipients}} / {{.Sends}} an hour</td><td class="wrap">{{.Recipients}}</td><td class="fit">{{if $.Manages}}<a href="/admin/policies/edit?level={{.Level}}">Change</a>{{end}}</td></tr>
+{{else}}<tr><td colspan="6" class="empty">None. The policy above applies.</td></tr>{{end}}</tbody></table></div>{{end}}

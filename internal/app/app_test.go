@@ -64,11 +64,12 @@ func setup(t *testing.T) *env {
 	e := &env{t: t, mail: testmail.Start(t, testmail.Options{MaxSize: 1 << 20}), logs: &syncBuffer{}}
 	for _, a := range []string{alice, bob} {
 		u := e.mail.AddUser(t, a, "pw-"+a)
-		testmail.Deliver(t, u, "INBOX", "From: eve@example.org\nTo: "+a+"\nSubject: for "+a+"\nMessage-ID: <1@x>\n\nsecret-body\n")
+		testmail.Deliver(t, u, "INBOX", "From: eve@example.org\nTo: "+a+"\nSubject: note for "+a+"\nMessage-ID: <1@x>\n\nsecret-body\n")
 	}
 	var h http.Handler
 	e.web = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { h.ServeHTTP(w, r) }))
 	t.Cleanup(e.web.Close)
+	e.web.URL = strings.Replace(e.web.URL, "127.0.0.1", "localhost", 1) // passkeys need a name
 	e.cfg = &config.Config{PublicURL: e.web.URL, DataDir: t.TempDir(), Servers: []config.Server{*e.mail.Config}, OAuth: config.OAuth{AllowDynamicRegistration: true}}
 	if err := e.cfg.Validate(); err != nil {
 		t.Fatal(err)

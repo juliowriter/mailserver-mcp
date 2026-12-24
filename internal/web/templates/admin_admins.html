@@ -1,0 +1,16 @@
+{{define "head"}}<script src="/static/app.js" defer></script>{{end}}
+{{define "body"}}{{template "admin" .}}{{end}}
+{{define "content"}}{{$owner := .Owner}}{{$me := .Admin.ID}}<div class="head"><h1>Admins</h1></div>
+{{if .Data.Link}}<div class="card"><p><b>Setup link for {{.Data.For}}</b></p><p class="mono small wrap">{{.Data.Link}}</p><p class="small soft">Send it privately. It works once, for 15 minutes, and is not shown again.</p></div><br>{{end}}
+<div class="table"><table><thead><tr><th>Name</th><th>Role</th><th>Domains</th><th>Last sign-in</th><th></th></tr></thead>
+<tbody>{{range .Data.Admins}}<tr><td>{{.Name}}{{if not .Passkeys}} <span class="tag warn">not set up</span>{{end}}</td><td>{{template "role" .Role}}</td><td class="wrap">{{join .Domains ", "}}</td><td class="fit">{{ago .UsedAt}}</td>
+<td class="fit">{{if and $owner (ne .ID $me)}}<form method="post" action="/admin/admins/remove"><input type="hidden" name="id" value="{{.ID}}"><button class="danger" data-ask="Remove {{.Name}}?">Remove</button></form>{{end}}</td></tr>{{end}}</tbody></table></div>
+{{if $owner}}<h2>Invite an admin</h2>
+<form class="card form" method="post" action="/admin/admins/invite">
+<div class="field"><label for="name">Name</label><input id="name" name="name" type="text" maxlength="60" required></div>
+<div class="field"><label for="role">Role</label><select id="role" name="role"><option value="viewer">Viewer: sees everything, changes nothing</option><option value="domain">Domain admin: users, policies and activity of some domains</option><option value="owner">Owner: everything, including other admins</option></select></div>
+<div class="field"><label for="domains">Domains, for a domain admin</label><input id="domains" name="domains" type="text" placeholder="example.com, example.org"></div>
+<button>Create setup link</button></form>{{end}}
+<h2>Changes</h2>
+<div class="table"><table><thead><tr><th>Time</th><th>Admin</th><th>Change</th><th>Target</th><th>Detail</th></tr></thead>
+<tbody>{{range .Data.Changes}}<tr><td class="fit">{{date .At}}</td><td>{{.Admin}}</td><td>{{.Action}}</td><td class="wrap">{{.Target}}</td><td class="wrap small">{{.Detail}}</td></tr>{{else}}<tr><td colspan="5" class="empty">No changes yet.</td></tr>{{end}}</tbody></table></div>{{end}}
