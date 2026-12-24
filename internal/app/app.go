@@ -33,6 +33,7 @@ import (
 	"github.com/juliowriter/mailserver-mcp/internal/oauth"
 	"github.com/juliowriter/mailserver-mcp/internal/policy"
 	"github.com/juliowriter/mailserver-mcp/internal/portal"
+	"github.com/juliowriter/mailserver-mcp/internal/servers"
 	"github.com/juliowriter/mailserver-mcp/internal/signin"
 	"github.com/juliowriter/mailserver-mcp/internal/store"
 	"github.com/juliowriter/mailserver-mcp/internal/vault"
@@ -57,7 +58,8 @@ type App struct {
 	sends   *approval.Service
 	ids     []byte
 	marks   []byte
-	sizes   sync.Map // *config.Server -> sizeEntry
+	sizes   sync.Map // server fingerprint -> sizeEntry
+	servers *servers.Registry
 	host    string
 	handler http.Handler
 	admin   http.Handler // set when the dashboard has its own address
@@ -94,11 +96,12 @@ func New(ctx context.Context, cfg *config.Config, log *slog.Logger, version stri
 	if err != nil {
 		return nil, errors.Join(err, st.Close())
 	}
-	a := &App{cfg: cfg, log: log, version: version, Store: st, vault: v, pool: imap.NewPool(), pages: pages, host: u.Host,
-		ids: v.Subkey("message-ids"), marks: v.Subkey("draft-marks"), signin: signin.New(cfg, log, imap.Login),
-		rules: live{st}, audit: &audit.Recorder{Store: st, Log: log}}
+	reg := servers.New(cfg.Servers)
+	a := &App{cfg: cfg, servers: reg, log: log, version: version, Store: st, vault: v, pool: imap.NewPool(), pages: pages, host: u.Host,
+		ids: v.Subkey("message-ids"), marks: v.Subkey("draft-marks"), signin: signin.New(reg, log, imap.Login),
+		rules: live{st, reg}, audit: &audit.Recorder{Store: st, Log: log}}
 	a.sends = &approval.Service{Store: st, Rules: a.rules, Recorder: a.audit, Log: log, Sender: a.sender}
-	a.OAuth = &oauth.Server{Store: st, Vault: v, Pages: pages, SignIn: a.signin, Log: log, PublicURL: cfg.PublicURL,
+	a.OAuth = &oauth.Server{Store: st, Vault: v, Pages: pages, SignIn: a.signin, Servers: reg, Log: log, PublicURL: cfg.PublicURL,
 		Registration: cfg.OAuth.AllowDynamicRegistration, ClientIP: a.clientIP, Admit: a.admit, Revoked: a.pool.CloseKey}
 	a.OAuth.Init()
 	https := strings.HasPrefix(cfg.PublicURL, "https:")
@@ -112,19 +115,21 @@ func New(ctx context.Context, cfg *config.Config, log *slog.Logger, version stri
 			return nil, errors.Join(fmt.Errorf("webmail key_file: %w", err), st.Close())
 		}
 	}
-	a.portal = &portal.Portal{Store: st, Vault: v, Pages: pages, Log: log, SignIn: a.signin, Sends: a.sends, ClientIP: a.clientIP,
+	a.portal = &portal.Portal{Store: st, Vault: v, Pages: pages, Log: log, SignIn: a.signin, Servers: reg, Sends: a.sends, ClientIP: a.clientIP,
 		Resource: a.OAuth.Resource(), Webmail: cfg.Webmail.URL, Key: key, HTTPS: https, Close: a.pool.CloseKey, Revoke: a.OAuth.End,
 		Box: func(key string, acct mail.Account) (mail.Mailbox, error) {
-			srv, ok := cfg.ServerFor(acct.Address)
-			if !ok {
-				return nil, mail.ErrAuth
+			if acct.Server.Disabled {
+				return nil, policy.ErrServerOff
 			}
-			return a.pool.Mailbox(key, srv, acct), nil
+			return a.pool.Mailbox(key, acct.Server, acct), nil
 		}}
 	a.dash = &admin.Dashboard{Store: st, Pages: pages, Log: log, URL: cfg.AdminURL, ClientIP: a.clientIP, Version: version, Revoke: a.OAuth.End, Health: a.Health,
-		Serves: func(domain string) bool { _, ok := cfg.ServerFor("x@" + domain); return ok }}
+		Serves: func(domain string) bool { _, ok := reg.Holder(domain); return ok }}
 	if err := a.dash.Init(); err != nil {
 		return nil, errors.Join(fmt.Errorf("dashboard: %w", err), st.Close())
+	}
+	if err := a.reconcile(ctx); err != nil {
+		return nil, errors.Join(fmt.Errorf("check saved passwords: %w", err), st.Close())
 	}
 	a.handler = a.routes(https)
 	if cfg.AdminListen != "" {
@@ -151,15 +156,11 @@ func (a *App) Close() error {
 func (a *App) Handler() http.Handler { return a.handler }
 
 func (a *App) sender(acct mail.Account) (mail.Sender, error) {
-	srv, ok := a.cfg.ServerFor(acct.Address)
-	if !ok {
-		return nil, policy.ErrNotAllow
-	}
 	hello, _, _ := net.SplitHostPort(a.host)
 	if hello == "" {
 		hello = a.host
 	}
-	return &smtp.Sender{Server: srv, Account: acct, Hello: hello}, nil
+	return &smtp.Sender{Server: acct.Server, Account: acct, Hello: hello}, nil
 }
 
 // admit decides whether a mailbox may connect a client.
@@ -311,13 +312,10 @@ func (a *App) gate(id *oauth.Identity) *policy.Gate {
 			return a.sends.Submit(ctx, eff, c, x, id.Account(), m, rec)
 		},
 		Open: func(_ context.Context, c policy.Caller) (*policy.Access, error) {
-			srv, ok := a.cfg.ServerFor(c.Mailbox)
-			if !ok {
-				return nil, policy.ErrNotAllow
-			}
+			acct := id.Account()
 			return &policy.Access{
-				Box: a.pool.Mailbox(c.Grant, srv, id.Account()), IDs: mail.NewIDs(a.ids, c.Mailbox), MarkKey: a.marks,
-				Address: mail.Address{Email: c.Mailbox}, MaxMessage: func(ctx context.Context) int64 { return a.maxMessage(ctx, srv) },
+				Box: a.pool.Mailbox(c.Grant, acct.Server, acct), IDs: mail.NewIDs(a.ids, c.Mailbox), MarkKey: a.marks,
+				Address: mail.Address{Email: c.Mailbox}, MaxMessage: func(ctx context.Context) int64 { return a.maxMessage(ctx, acct.Server) },
 			}, nil
 		},
 		Rejected: func(ctx context.Context, c policy.Caller) {
@@ -330,7 +328,8 @@ func (a *App) gate(id *oauth.Identity) *policy.Gate {
 
 // maxMessage asks a server for its size limit once an hour.
 func (a *App) maxMessage(ctx context.Context, srv *config.Server) int64 {
-	if e, ok := a.sizes.Load(srv); ok && time.Since(e.(sizeEntry).at) < time.Hour {
+	key := srv.Fingerprint()
+	if e, ok := a.sizes.Load(key); ok && time.Since(e.(sizeEntry).at) < time.Hour {
 		return e.(sizeEntry).n
 	}
 	n, err := (&smtp.Sender{Server: srv}).MaxSize(ctx)
@@ -338,7 +337,7 @@ func (a *App) maxMessage(ctx context.Context, srv *config.Server) int64 {
 		a.log.Warn("read message size limit", "error", errors.Unwrap(err))
 		return 0
 	}
-	a.sizes.Store(srv, sizeEntry{n, time.Now()})
+	a.sizes.Store(key, sizeEntry{n, time.Now()})
 	return n
 }
 

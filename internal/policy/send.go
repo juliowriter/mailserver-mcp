@@ -30,6 +30,7 @@ var (
 	ErrRecipientDomain = &mail.Error{Code: "recipient_not_allowed", Message: "The mail admin allows sending only to certain domains, and a recipient is outside them. Save a draft instead."}
 	ErrRecipientCount  = &mail.Error{Code: "too_many_recipients", Message: "The message has more recipients than the mail admin allows."}
 	ErrSendLimit       = &mail.Error{Code: "send_limit_reached", Message: "This mailbox reached its sending limit for the hour. Save a draft instead, or try again later."}
+	ErrServerOff       = &mail.Error{Code: "mail_server_disabled", Message: "The mail admin has switched off access to this mail server. Try again later."}
 	ErrPaused          = &mail.Error{Code: "agents_paused", Message: "The mail admin has paused all agents. Try again later."}
 	ErrBlockedMailbox  = &mail.Error{Code: "mailbox_blocked", Message: "The mail admin has turned off agents for this mailbox."}
 	ErrBlockedClient   = &mail.Error{Code: "agent_blocked", Message: "The mail admin doesn't allow this app."}

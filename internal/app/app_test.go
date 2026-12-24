@@ -47,6 +47,7 @@ func (s *syncBuffer) Write(p []byte) (int, error) {
 func (s *syncBuffer) String() string { s.mu.Lock(); defer s.mu.Unlock(); return s.b.String() }
 
 type env struct {
+	h    http.Handler
 	t    *testing.T
 	mail *testmail.Server
 	app  *App
@@ -66,22 +67,35 @@ func setup(t *testing.T) *env {
 		u := e.mail.AddUser(t, a, "pw-"+a)
 		testmail.Deliver(t, u, "INBOX", "From: eve@example.org\nTo: "+a+"\nSubject: note for "+a+"\nMessage-ID: <1@x>\n\nsecret-body\n")
 	}
-	var h http.Handler
-	e.web = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { h.ServeHTTP(w, r) }))
+	e.web = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { e.h.ServeHTTP(w, r) }))
 	t.Cleanup(e.web.Close)
 	e.web.URL = strings.Replace(e.web.URL, "127.0.0.1", "localhost", 1) // passkeys need a name
 	e.cfg = &config.Config{PublicURL: e.web.URL, DataDir: t.TempDir(), Servers: []config.Server{*e.mail.Config}, OAuth: config.OAuth{AllowDynamicRegistration: true}}
 	if err := e.cfg.Validate(); err != nil {
 		t.Fatal(err)
 	}
+	e.start()
+	return e
+}
+
+// start runs the gateway with the current config, after stopping an earlier
+// one.
+func (e *env) start() {
+	e.t.Helper()
+	if e.app != nil {
+		_ = e.app.Close()
+	}
+	if err := e.cfg.Validate(); err != nil {
+		e.t.Fatal(err)
+	}
 	a, err := New(context.Background(), e.cfg, slog.New(slog.NewJSONHandler(e.logs, nil)), "test")
 	if err != nil {
-		t.Fatal(err)
+		e.t.Fatal(err)
 	}
-	t.Cleanup(func() { _ = a.Close() })
+	e.t.Cleanup(func() { _ = a.Close() })
 	a.Store.Now = func() time.Time { e.mu.Lock(); defer e.mu.Unlock(); return time.Now().Add(e.skew) }
-	e.app, h = a, a.Handler()
-	return e
+	a.signin.Least = 0
+	e.app, e.h = a, a.Handler()
 }
 
 var noFollow = &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
@@ -465,7 +479,7 @@ func TestGuessingIsSlowedDown(t *testing.T) {
 	if !strings.Contains(texts[0], "That address and password didn") || !strings.Contains(texts[11], "Too many attempts") {
 		t.Error("no limit on guesses")
 	}
-	if n := e.mail.Logins(); n > 10 {
+	if n := e.mail.Logins(); n > 5 {
 		t.Errorf("the mail server saw %d guesses", n)
 	}
 	e2 := setup(t)

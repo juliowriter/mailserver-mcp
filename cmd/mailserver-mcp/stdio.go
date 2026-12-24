@@ -64,6 +64,7 @@ func envAccount() (*config.Server, mail.Account, error) {
 	if s.IMAPHost == "" {
 		return nil, acct, errors.New("MAILSERVER_MCP_IMAP_HOST is not set")
 	}
+	acct.Server = s
 	return s, acct, s.Validate()
 }
 

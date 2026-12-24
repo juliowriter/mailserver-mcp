@@ -22,8 +22,10 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/auth"
 	"github.com/modelcontextprotocol/go-sdk/oauthex"
 
+	"github.com/juliowriter/mailserver-mcp/internal/config"
 	"github.com/juliowriter/mailserver-mcp/internal/mail"
 	"github.com/juliowriter/mailserver-mcp/internal/policy"
+	"github.com/juliowriter/mailserver-mcp/internal/servers"
 	"github.com/juliowriter/mailserver-mcp/internal/signin"
 	"github.com/juliowriter/mailserver-mcp/internal/store"
 	"github.com/juliowriter/mailserver-mcp/internal/vault"
@@ -46,6 +48,7 @@ type Server struct {
 	Vault        *vault.Vault
 	Pages        *web.Pages
 	SignIn       *signin.Service
+	Servers      *servers.Registry
 	Log          *slog.Logger
 	PublicURL    string
 	Registration bool // allow dynamic client registration
@@ -402,15 +405,30 @@ func (s *Server) submitConsent(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) grant(ctx context.Context, req *request, acct mail.Account, scopes []string) (string, error) {
-	id := vault.NewToken("g_")[:24]
+	id, server := vault.NewToken("g_")[:24], acct.Server.Fingerprint()
 	key, code := vault.NewKey(), vault.NewToken("mmc_")
 	return code, s.Store.CreateGrant(ctx, store.Grant{
 		ID: id, Mailbox: acct.Address, ClientID: req.client.ID, ClientName: req.client.Name, Scopes: scopes,
-		Secret: vault.Seal(key, []byte(acct.Password), secretContext(id, acct.Address)),
+		Secret: vault.Seal(key, []byte(acct.Password), secretContext(id, acct.Address, server)), Server: server,
 	}, store.Code{Hash: vault.Hash(code), RedirectURI: req.raw, Challenge: req.challenge, Wrapped: s.Vault.Wrap(code, key, id), ExpiresAt: s.Store.Now().Add(codeLife)})
 }
 
-func secretContext(grant, mailbox string) string { return "password\x00" + grant + "\x00" + mailbox }
+// secretContext ties a password to its grant, mailbox and mail server. With
+// any other server it can't be decrypted.
+func secretContext(grant, mailbox, server string) string {
+	return "password\x00" + grant + "\x00" + mailbox + "\x00" + server
+}
+
+// server returns the mail server a grant's password is for. If the mailbox
+// has moved to another one, or may not sign in any more, the grant ends.
+func (s *Server) server(ctx context.Context, g *store.Grant) (*config.Server, bool) {
+	srv, ok := s.Servers.For(g.Mailbox)
+	if ok && srv.Fingerprint() == g.Server {
+		return srv, true
+	}
+	s.end(ctx, g, "mail server changed")
+	return nil, false
+}
 
 type tokenAnswer struct {
 	Access  string `json:"access_token"`
@@ -461,6 +479,9 @@ func (s *Server) exchange(ctx context.Context, f url.Values) (int, any, *apiErro
 		s.end(ctx, g, "authorization code misused")
 		return 0, nil, errGrant
 	}
+	if _, ok := s.server(ctx, g); !ok {
+		return 0, nil, errGrant
+	}
 	key, err := s.Vault.Unwrap(code, c.Wrapped, g.ID)
 	if err != nil {
 		return 0, nil, s.internal(ctx, "unwrap", err)
@@ -484,6 +505,9 @@ func (s *Server) refresh(ctx context.Context, f url.Values) (int, any, *apiError
 	}
 	if !t.ReplacedAt.IsZero() && now.Sub(t.ReplacedAt) > RetryWindow {
 		s.end(ctx, g, "refresh token used twice")
+		return 0, nil, errGrant
+	}
+	if _, ok := s.server(ctx, g); !ok {
 		return 0, nil, errGrant
 	}
 	key, err := s.Vault.Unwrap(old, t.Wrapped, g.ID)
@@ -550,14 +574,12 @@ func (s *Server) internal(ctx context.Context, what string, err error) *apiError
 
 // Identity is what a valid access token stands for.
 type Identity struct {
-	Caller   policy.Caller
-	password string
+	Caller  policy.Caller
+	account mail.Account
 }
 
 // Account returns the mailbox login the token unlocked.
-func (i *Identity) Account() mail.Account {
-	return mail.Account{Address: i.Caller.Mailbox, Password: i.password}
-}
+func (i *Identity) Account() mail.Account { return i.account }
 
 const identityKey = "identity"
 
@@ -574,18 +596,23 @@ func (s *Server) Verify(ctx context.Context, token string, _ *http.Request) (*au
 	if !g.RevokedAt.IsZero() || s.Store.Now().After(t.ExpiresAt) {
 		return nil, auth.ErrInvalidToken
 	}
+	srv, ok := s.server(ctx, g)
+	if !ok {
+		return nil, auth.ErrInvalidToken
+	}
 	key, err := s.Vault.Unwrap(token, t.Wrapped, g.ID)
 	if err != nil {
 		return nil, auth.ErrInvalidToken
 	}
-	pw, err := vault.Open(key, g.Secret, secretContext(g.ID, g.Mailbox))
+	pw, err := vault.Open(key, g.Secret, secretContext(g.ID, g.Mailbox, srv.Fingerprint()))
 	if err != nil {
 		return nil, auth.ErrInvalidToken
 	}
 	if err := s.Store.TouchGrant(ctx, g.ID); err != nil {
 		s.Log.WarnContext(ctx, "record use", "error", err)
 	}
-	id := &Identity{Caller: policy.Caller{Grant: g.ID, Mailbox: g.Mailbox, ClientID: g.ClientID, ClientName: g.ClientName, Scopes: g.Scopes}, password: string(pw)}
+	id := &Identity{Caller: policy.Caller{Grant: g.ID, Mailbox: g.Mailbox, ClientID: g.ClientID, ClientName: g.ClientName, Scopes: g.Scopes},
+		account: mail.Account{Address: g.Mailbox, Password: string(pw), Server: srv}}
 	return &auth.TokenInfo{Scopes: g.Scopes, Expiration: t.ExpiresAt, UserID: g.ID, Extra: map[string]any{identityKey: id}}, nil
 }
 

@@ -10,6 +10,7 @@ import (
 	"github.com/juliowriter/mailserver-mcp/internal/check"
 	"github.com/juliowriter/mailserver-mcp/internal/config"
 	"github.com/juliowriter/mailserver-mcp/internal/mail"
+	registry "github.com/juliowriter/mailserver-mcp/internal/servers"
 )
 
 func runCheck(ctx context.Context, args []string) error {
@@ -40,14 +41,14 @@ func runCheck(ctx context.Context, args []string) error {
 		}
 		servers, acct = []config.Server{*s}, a
 	}
-	failed := false
+	reg, failed := registry.New(servers), false
 	for i := range servers {
 		s := &servers[i]
 		var login *mail.Account
 		if acct.Address != "" && acct.Password != "" {
-			if c := (&config.Config{Servers: servers}); len(servers) == 1 {
+			if len(servers) == 1 {
 				login = &acct
-			} else if match, ok := c.ServerFor(acct.Address); ok && match == s {
+			} else if match, ok := reg.For(acct.Address); ok && match.ID == "config:"+s.Domains[0] {
 				login = &acct
 			}
 		}

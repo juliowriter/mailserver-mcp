@@ -17,11 +17,12 @@ type PortalSession struct {
 	Secret    []byte
 	Wrapped   []byte
 	ExpiresAt time.Time
+	Server    string // fingerprint of the mail server the password is for
 }
 
 // AddPortalSession stores a session.
 func (s *Store) AddPortalSession(ctx context.Context, p PortalSession) error {
-	_, err := s.db.ExecContext(ctx, "INSERT INTO portal_sessions (hash, mailbox, secret, wrapped, expires_at) VALUES (?, ?, ?, ?, ?)", p.Hash, p.Mailbox, p.Secret, p.Wrapped, p.ExpiresAt.Unix())
+	_, err := s.db.ExecContext(ctx, "INSERT INTO portal_sessions (hash, mailbox, secret, wrapped, expires_at, server) VALUES (?, ?, ?, ?, ?, ?)", p.Hash, p.Mailbox, p.Secret, p.Wrapped, p.ExpiresAt.Unix(), p.Server)
 	return err
 }
 
@@ -29,7 +30,7 @@ func (s *Store) AddPortalSession(ctx context.Context, p PortalSession) error {
 func (s *Store) GetPortalSession(ctx context.Context, hash []byte) (*PortalSession, error) {
 	p := &PortalSession{Hash: hash}
 	var exp int64
-	err := s.db.QueryRowContext(ctx, "SELECT mailbox, secret, wrapped, expires_at FROM portal_sessions WHERE hash = ? AND expires_at > ?", hash, s.unix()).Scan(&p.Mailbox, &p.Secret, &p.Wrapped, &exp)
+	err := s.db.QueryRowContext(ctx, "SELECT mailbox, secret, wrapped, expires_at, server FROM portal_sessions WHERE hash = ? AND expires_at > ?", hash, s.unix()).Scan(&p.Mailbox, &p.Secret, &p.Wrapped, &exp, &p.Server)
 	if err != nil {
 		return nil, notFound(err)
 	}
@@ -368,6 +369,33 @@ func (s *Store) Clients(ctx context.Context) ([]ClientUse, error) {
 		}
 		c.UsedAt = when(used)
 		out = append(out, c)
+	}
+	return out, rows.Err()
+}
+
+// Stored names a saved password: a grant's or a portal session's.
+type Stored struct {
+	Grant   string
+	Session []byte
+	Mailbox string
+	Server  string
+}
+
+// StoredPasswords lists every saved password without its content.
+func (s *Store) StoredPasswords(ctx context.Context) ([]Stored, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT id, NULL, mailbox, server FROM grants WHERE revoked_at IS NULL
+		UNION ALL SELECT '', hash, mailbox, server FROM portal_sessions`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []Stored
+	for rows.Next() {
+		var x Stored
+		if err := rows.Scan(&x.Grant, &x.Session, &x.Mailbox, &x.Server); err != nil {
+			return nil, err
+		}
+		out = append(out, x)
 	}
 	return out, rows.Err()
 }
