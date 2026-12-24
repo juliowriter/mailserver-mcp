@@ -8,6 +8,9 @@ import (
 	"time"
 )
 
+// raceDetector is true when the tests run with -race. CI also runs them without.
+var raceDetector bool
+
 // A small message must not cost much memory or time, whatever it holds.
 func TestHostileHTMLIsCheap(t *testing.T) {
 	const size = 2 << 20
@@ -51,7 +54,7 @@ func TestHostileHTMLIsCheap(t *testing.T) {
 			took := time.Since(start)
 			runtime.ReadMemStats(&after)
 			mb := (after.TotalAlloc - before.TotalAlloc) >> 20
-			if mb > 250 || took > 15*time.Second {
+			if mb > 250 && !raceDetector || took > 15*time.Second {
 				t.Errorf("%d MB in %s", mb, took)
 			}
 			t.Logf("%d MB in %s, %d bytes", mb, took.Round(time.Millisecond), len(out))
