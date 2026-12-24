@@ -8,6 +8,8 @@ golangci-lint run
 test/integration/run.sh dovecot   # needs Docker; also: stalwart
 ```
 
+The documentation starts at [CLAUDE.md](CLAUDE.md), which lists every topic under `docs/`. Update the page a change affects in the same pull request.
+
 ## Rules the tests enforce
 
 - MCP tools never import the IMAP or SMTP packages. Every call goes through `internal/policy`.
