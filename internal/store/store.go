@@ -240,9 +240,18 @@ func (s *Store) UseCode(ctx context.Context, hash []byte) (g *Grant, c *Code, re
 	return g, c, reused, err
 }
 
+// ErrReused means a refresh token was used again after it stopped working, so
+// more than one party holds the grant's tokens.
+var ErrReused = errors.New("refresh token used again")
+
 // AddTokens stores new tokens for a grant that is still valid. When they
 // replace a refresh token, that one is marked and older access tokens get a
 // short time to finish.
+//
+// A replaced token works again for the time of grace, in case the answer got
+// lost, so a grant can have two new refresh tokens. The first one that is used
+// retires all others at once: an honest app needs only one, and whoever comes
+// with a retired one gets ErrReused.
 func (s *Store) AddTokens(ctx context.Context, grant string, replaced []byte, grace time.Duration, ts ...Token) error {
 	return s.tx(ctx, func(tx *sql.Tx) error {
 		now := s.unix()
@@ -254,8 +263,23 @@ func (s *Store) AddTokens(ctx context.Context, grant string, replaced []byte, gr
 			return ErrNotFound
 		}
 		if replaced != nil {
-			if _, err := tx.ExecContext(ctx, "UPDATE tokens SET replaced_at = COALESCE(replaced_at, ?) WHERE hash = ?", now, replaced); err != nil {
+			past := now - int64(grace.Seconds())
+			res, err := tx.ExecContext(ctx, "UPDATE tokens SET replaced_at = ? WHERE hash = ? AND replaced_at IS NULL", now, replaced)
+			if err != nil {
 				return err
+			}
+			if first, _ := res.RowsAffected(); first > 0 {
+				if _, err := tx.ExecContext(ctx, "UPDATE tokens SET replaced_at = MIN(COALESCE(replaced_at, ?1), ?1), wrapped = NULL WHERE grant_id = ?2 AND kind = 'refresh' AND hash <> ?3", past-1, grant, replaced); err != nil {
+					return err
+				}
+			} else {
+				var retry bool
+				if err := tx.QueryRowContext(ctx, "SELECT EXISTS (SELECT 1 FROM tokens WHERE hash = ? AND replaced_at >= ?)", replaced, past).Scan(&retry); err != nil {
+					return err
+				}
+				if !retry {
+					return ErrReused
+				}
 			}
 			if _, err := tx.ExecContext(ctx, "UPDATE tokens SET expires_at = MIN(expires_at, ?) WHERE grant_id = ? AND kind = 'access'", now+int64(grace.Seconds()), grant); err != nil {
 				return err
@@ -353,8 +377,8 @@ func (s *Store) Cleanup(ctx context.Context, grace time.Duration) (ended []strin
 			{"DELETE FROM tokens WHERE expires_at < ?", []any{now}},
 			{"UPDATE codes SET wrapped = NULL WHERE expires_at < ? AND wrapped IS NOT NULL", []any{now}},
 			{"DELETE FROM codes WHERE expires_at < ?", []any{now - 86400}},
-			// Registered clients that nobody ever connected.
-			{"DELETE FROM clients WHERE kind = 'registered' AND used_at = 0 AND created_at < ?", []any{now - 86400}},
+			// Clients that nobody ever connected and no admin decided about.
+			{"DELETE FROM clients WHERE used_at = 0 AND status = '' AND MAX(created_at, fetched_at) < ?", []any{now - 86400}},
 		} {
 			if _, err := tx.ExecContext(ctx, q.sql, q.args...); err != nil {
 				return err

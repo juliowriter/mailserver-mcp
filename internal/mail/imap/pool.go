@@ -4,6 +4,9 @@ package imap
 
 import (
 	"context"
+	"crypto/hmac"
+	"crypto/rand"
+	"crypto/sha256"
 	"errors"
 	"fmt"
 	"mime"
@@ -42,17 +45,18 @@ type Pool struct {
 	wake   chan struct{}
 	stop   chan struct{}
 	once   sync.Once
+	salt   []byte // for the login of a group
 }
 
 type group struct {
-	mailbox  string
-	open     int
-	idle     []*conn
-	live     map[*conn]struct{}
-	roles    map[mail.Role]string
-	rolesAt  time.Time
-	password string
-	closed   bool
+	mailbox string
+	open    int
+	idle    []*conn
+	live    map[*conn]struct{}
+	roles   map[mail.Role]string
+	rolesAt time.Time
+	login   [sha256.Size]byte // keyed hash of the password, never the password
+	closed  bool
 }
 
 type conn struct {
@@ -64,7 +68,8 @@ type conn struct {
 
 // NewPool returns a running pool. Close it to end all connections.
 func NewPool() *Pool {
-	p := &Pool{groups: map[string]*group{}, byBox: map[string]int{}, wake: make(chan struct{}), stop: make(chan struct{})}
+	p := &Pool{groups: map[string]*group{}, byBox: map[string]int{}, wake: make(chan struct{}), stop: make(chan struct{}), salt: make([]byte, 32)}
+	_, _ = rand.Read(p.salt) // never fails
 	go p.reap()
 	return p
 }
@@ -91,7 +96,6 @@ func (p *Pool) CloseKey(key string) {
 	var live []*conn
 	if g != nil {
 		g.closed = true
-		g.password = ""
 		for c := range g.live {
 			live = append(live, c)
 		}
@@ -176,16 +180,19 @@ func (p *Pool) freeSlot(g *group) {
 
 // acquire returns an idle connection or a slot to open a new one.
 func (p *Pool) acquire(ctx context.Context, b *Box) (*conn, *group, error) {
+	h := hmac.New(sha256.New, p.salt)
+	h.Write([]byte(b.acct.Password))
+	login := [sha256.Size]byte(h.Sum(nil))
 	timer := time.NewTimer(waitForSlot)
 	defer timer.Stop()
 	for {
 		p.mu.Lock()
 		g := p.groups[b.key]
 		if g == nil {
-			g = &group{mailbox: strings.ToLower(b.acct.Address), live: map[*conn]struct{}{}, password: b.acct.Password}
+			g = &group{mailbox: strings.ToLower(b.acct.Address), live: map[*conn]struct{}{}, login: login}
 			p.groups[b.key] = g
 		}
-		if g.password != b.acct.Password { // never reuse a login made with another password
+		if g.login != login { // never reuse a login made with another password
 			p.mu.Unlock()
 			p.CloseKey(b.key)
 			continue

@@ -108,6 +108,11 @@ func New(ctx context.Context, cfg *config.Config, log *slog.Logger, version stri
 			log.Warn("anyone with a mailbox at this provider can sign in; consider access_mode = \"listed\"", "domain", s.Domains[i])
 		}
 	}
+	if strict, err := st.ApprovesClients(ctx); err != nil {
+		return nil, errors.Join(err, st.Close())
+	} else if !strict {
+		log.Warn("any app can ask users to connect it; an owner can require approval under Agents in the dashboard")
+	}
 	a := &App{cfg: cfg, servers: reg, log: log, version: version, Store: st, vault: v, pool: imap.NewPool(), pages: pages, host: u.Host,
 		ids: v.Subkey("message-ids"), marks: v.Subkey("draft-marks"), signin: signin.New(reg, log, imap.Login),
 		rules: live{st, reg}, audit: &audit.Recorder{Store: st, Log: log}}

@@ -2,6 +2,7 @@ package store
 
 import (
 	"context"
+	"errors"
 	"path/filepath"
 	"testing"
 	"time"
@@ -75,5 +76,63 @@ func TestReopenAndBackup(t *testing.T) {
 			t.Fatal(err)
 		}
 		_ = s.Close()
+	}
+}
+
+func TestCleanupKeepsDecidedClients(t *testing.T) {
+	s, now := open(t)
+	ctx := context.Background()
+	for _, id := range []string{"unused", "used", "blocked", "allowed", "waiting"} {
+		if err := s.SaveClient(ctx, Client{ID: id, Name: id, Kind: KindMetadata, RedirectURIs: []string{"https://a.example/"}}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := errors.Join(s.SetClientStatus(ctx, "blocked", ClientBlocked), s.SetClientStatus(ctx, "allowed", ClientAllowed), s.AskForClient(ctx, "waiting"),
+		s.CreateGrant(ctx, Grant{ID: "g", Mailbox: "a@b.c", ClientID: "used"}, Code{Hash: []byte("c"), ExpiresAt: *now})); err != nil {
+		t.Fatal(err)
+	}
+	count := func() (n int) {
+		if _, err := s.Cleanup(ctx, time.Second); err != nil {
+			t.Fatal(err)
+		}
+		if err := s.db.QueryRowContext(ctx, "SELECT COUNT(*) FROM clients").Scan(&n); err != nil {
+			t.Fatal(err)
+		}
+		return n
+	}
+	if n := count(); n != 5 {
+		t.Errorf("%d clients on the first day", n)
+	}
+	*now = now.Add(25 * time.Hour)
+	if n := count(); n != 4 {
+		t.Errorf("%d clients after a day, want 4", n)
+	}
+	if _, err := s.Client(ctx, "unused"); !errors.Is(err, ErrNotFound) {
+		t.Error("the unused client stays")
+	}
+}
+
+// Two requests with sibling tokens at the same moment: only one may win.
+func TestSiblingTokensRace(t *testing.T) {
+	s, now := open(t)
+	ctx := context.Background()
+	tok := func(h string) Token {
+		return Token{Hash: []byte(h), Kind: Refresh, Wrapped: []byte("w"), ExpiresAt: now.Add(time.Hour)}
+	}
+	add := func(old, next string) error { return s.AddTokens(ctx, "g", []byte(old), 30*time.Second, tok(next)) }
+	if err := errors.Join(s.CreateGrant(ctx, Grant{ID: "g", Mailbox: "a@b.c", ClientID: "c"}, Code{Hash: []byte("c"), ExpiresAt: *now}),
+		s.AddTokens(ctx, "g", nil, 0, tok("r0")), add("r0", "r1"), add("r0", "r2")); err != nil {
+		t.Fatal(err)
+	}
+	errs := make(chan error)
+	for _, r := range []string{"r1", "r2"} {
+		go func() { errs <- add(r, r+"-next") }()
+	}
+	a, b := <-errs, <-errs
+	if (a == nil) == (b == nil) || !errors.Is(errors.Join(a, b), ErrReused) {
+		t.Errorf("results: %v, %v", a, b)
+	}
+	if err := add("r0", "r3"); !errors.Is(err, ErrReused) {
+		t.Errorf("the first token works after its successor was used: %v", err)
 	}
 }

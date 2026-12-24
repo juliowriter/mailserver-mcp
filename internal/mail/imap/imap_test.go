@@ -307,4 +307,10 @@ func TestPoolChecksPassword(t *testing.T) {
 	if _, err := other.Folders(context.Background()); !errors.Is(err, mail.ErrAuth) {
 		t.Errorf("a connection was reused for a different password: %v", err)
 	}
+	search(t, b, mail.Query{})
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if g := p.groups["grant"]; g == nil || strings.Contains(fmt.Sprintf("%+v", *g), b.acct.Password) {
+		t.Error("the pool keeps the password")
+	}
 }

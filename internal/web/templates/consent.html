@@ -1,13 +1,15 @@
 {{define "body"}}<main class="narrow">
 {{template "brand"}}
 <div class="card">
-<h1>Connect {{.ClientName}} to your mailbox</h1>
-<p class="soft">Sign in with your usual mail password. {{.ClientName}} never sees it.</p>
+<h1>Connect an app to your mailbox</h1>
+<p class="soft">Sign in with your usual mail password. The app never sees it.</p>
 {{if .Error}}<p class="note bad" role="alert">{{.Error}}</p>{{end}}
-<dl class="facts small">
-<div><dt>App</dt><dd>{{if .ClientHost}}{{.ClientHost}}{{else}}{{.ClientName}} (unverified name){{end}}</dd></div>
-<div><dt>Returns to</dt><dd>{{.RedirectHost}}</dd></div>
+<dl class="facts">
+<div><dt>App from</dt><dd><b>{{if .ClientHost}}{{.ClientHost}}{{else}}Unknown source{{end}}</b></dd></div>
+<div><dt>Returns to</dt><dd><b>{{.RedirectHost}}</b></dd></div>
+<div class="small"><dt>Calls itself</dt><dd>{{.ClientName}}</dd></div>
 </dl>
+<p class="small soft">Any app can choose its name. Continue only if you just started connecting it and know the address above.</p>
 {{if .Local}}<p class="note warn small">This app runs on your own computer. Continue only if you just started connecting it yourself.</p>{{end}}
 <form method="post" action="/authorize">
 {{range $k, $v := .Params}}<input type="hidden" name="{{$k}}" value="{{$v}}">
