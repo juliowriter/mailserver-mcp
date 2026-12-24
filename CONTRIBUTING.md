@@ -5,7 +5,7 @@ Issues and pull requests are welcome. For anything larger than a fix, open an is
 ```bash
 go test ./...                     # unit tests, no external services
 golangci-lint run
-test/integration/run.sh           # needs Docker
+test/integration/run.sh dovecot   # needs Docker; also: stalwart
 ```
 
 ## Rules the tests enforce
