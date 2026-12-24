@@ -1,0 +1,27 @@
+{{define "body"}}<main class="narrow">
+{{template "brand"}}
+<div class="card">
+<h1>Connect {{.ClientName}} to your mailbox</h1>
+<p class="soft">Sign in with your usual mail password. {{.ClientName}} never sees it.</p>
+{{if .Error}}<p class="note bad" role="alert">{{.Error}}</p>{{end}}
+<dl class="facts small">
+<div><dt>App</dt><dd>{{if .ClientHost}}{{.ClientHost}}{{else}}{{.ClientName}} (unverified name){{end}}</dd></div>
+<div><dt>Returns to</dt><dd>{{.RedirectHost}}</dd></div>
+</dl>
+{{if .Local}}<p class="note warn small">This app runs on your own computer. Continue only if you just started connecting it yourself.</p>{{end}}
+<form method="post" action="/authorize">
+{{range $k, $v := .Params}}<input type="hidden" name="{{$k}}" value="{{$v}}">
+{{end}}
+<div class="field"><label for="email">Email address</label>
+<input id="email" name="email" type="email" autocomplete="username" required value="{{.Email}}"{{if not .Email}} autofocus{{end}}></div>
+<div class="field"><label for="password">Mail password</label>
+<input id="password" name="password" type="password" autocomplete="current-password" required{{if .Email}} autofocus{{end}}></div>
+<fieldset><legend>What it may do</legend>
+{{range .Scopes}}<label class="tick"><input type="checkbox" name="grant" value="{{.Name}}"{{if .On}} checked{{end}}><span><b>{{.Title}}</b><span class="soft small">{{.Text}}</span></span></label>
+{{end}}</fieldset>
+<div class="actions"><button type="submit" name="action" value="allow">Connect</button>
+<button class="quiet" type="submit" name="action" value="deny" formnovalidate>Cancel</button></div>
+</form>
+</div>
+<p class="small soft">It can never delete mail permanently. You can end its access at any time.</p>
+</main>{{end}}
