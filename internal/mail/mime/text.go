@@ -15,7 +15,7 @@ import (
 	"golang.org/x/net/html"
 	"golang.org/x/net/html/atom"
 
-	"github.com/juliowriter/mailserver-mcp/internal/mail/mime/plain"
+	"github.com/juliowriter/mailserver-mcp/internal/plain"
 )
 
 // DecodeTransfer undoes a content transfer encoding, keeping whatever was

@@ -22,6 +22,8 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/auth"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
+	"github.com/juliowriter/mailserver-mcp/internal/approval"
+	"github.com/juliowriter/mailserver-mcp/internal/audit"
 	"github.com/juliowriter/mailserver-mcp/internal/config"
 	"github.com/juliowriter/mailserver-mcp/internal/mail"
 	"github.com/juliowriter/mailserver-mcp/internal/mail/imap"
@@ -49,6 +51,8 @@ type App struct {
 	OAuth   *oauth.Server
 	signin  *signin.Service
 	rules   policy.Rules
+	audit   *audit.Recorder
+	sends   *approval.Service
 	ids     []byte
 	marks   []byte
 	sizes   sync.Map // *config.Server -> sizeEntry
@@ -84,9 +88,10 @@ func New(ctx context.Context, cfg *config.Config, log *slog.Logger, version stri
 	}
 	a := &App{cfg: cfg, log: log, version: version, Store: st, vault: v, pool: imap.NewPool(), pages: pages, host: u.Host,
 		ids: v.Subkey("message-ids"), marks: v.Subkey("draft-marks"), signin: signin.New(cfg, log, imap.Login),
-		rules: policy.Static{Mode: policy.DraftsOnly, Scopes: policy.AllScopes, MaxRecipients: 10, SendsPerHour: 20}}
+		rules: live{st}, audit: &audit.Recorder{Store: st, Log: log}}
+	a.sends = &approval.Service{Store: st, Rules: a.rules, Recorder: a.audit, Log: log, Sender: a.sender}
 	a.OAuth = &oauth.Server{Store: st, Vault: v, Pages: pages, SignIn: a.signin, Log: log, PublicURL: cfg.PublicURL,
-		Registration: cfg.OAuth.AllowDynamicRegistration, ClientIP: a.clientIP, Revoked: a.pool.CloseKey}
+		Registration: cfg.OAuth.AllowDynamicRegistration, ClientIP: a.clientIP, Admit: a.admit, Revoked: a.pool.CloseKey}
 	a.OAuth.Init()
 	a.handler = a.routes(strings.HasPrefix(cfg.PublicURL, "https:"))
 	return a, nil
@@ -100,6 +105,32 @@ func (a *App) Close() error {
 
 // Handler serves everything.
 func (a *App) Handler() http.Handler { return a.handler }
+
+func (a *App) sender(acct mail.Account) (mail.Sender, error) {
+	srv, ok := a.cfg.ServerFor(acct.Address)
+	if !ok {
+		return nil, policy.ErrNotAllow
+	}
+	hello, _, _ := net.SplitHostPort(a.host)
+	if hello == "" {
+		hello = a.host
+	}
+	return &smtp.Sender{Server: srv, Account: acct, Hello: hello}, nil
+}
+
+// admit decides whether a mailbox may connect a client.
+func (a *App) admit(ctx context.Context, mailbox, client string) error {
+	_, err := a.rules.For(ctx, policy.Caller{Mailbox: mailbox, ClientID: client})
+	if errors.Is(err, policy.ErrPaused) {
+		return nil // pausing stops calls, not new connections
+	}
+	if errors.Is(err, policy.ErrClientWaiting) {
+		if err := a.Store.AskForClient(ctx, client); err != nil {
+			return err
+		}
+	}
+	return err
+}
 
 func (a *App) clientIP(r *http.Request) netip.Addr { return web.ClientIP(a.cfg, r) }
 
@@ -227,7 +258,10 @@ func (a *App) server(r *http.Request) *mcp.Server {
 
 func (a *App) gate(id *oauth.Identity) *policy.Gate {
 	return &policy.Gate{
-		Rules: a.rules, Log: a.log,
+		Rules: a.rules, Log: a.log, Recorder: a.audit,
+		Submit: func(ctx context.Context, eff policy.Effective, c policy.Caller, x *policy.Access, m policy.Message, rec *policy.Record) (policy.Outcome, error) {
+			return a.sends.Submit(ctx, eff, c, x, id.Account(), m, rec)
+		},
 		Open: func(_ context.Context, c policy.Caller) (*policy.Access, error) {
 			srv, ok := a.cfg.ServerFor(c.Mailbox)
 			if !ok {
@@ -319,5 +353,5 @@ func (a *App) Maintain(ctx context.Context) error {
 	for _, id := range ended {
 		a.pool.CloseKey(id)
 	}
-	return err
+	return errors.Join(err, a.Store.CleanSends(ctx), a.Store.CleanActivity(ctx))
 }

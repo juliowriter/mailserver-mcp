@@ -302,7 +302,10 @@ func (s *Store) RevokeGrant(ctx context.Context, id, why string) (bool, error) {
 		if _, err := tx.ExecContext(ctx, "DELETE FROM tokens WHERE grant_id = ?", id); err != nil {
 			return err
 		}
-		_, err = tx.ExecContext(ctx, "UPDATE codes SET wrapped = NULL WHERE grant_id = ?", id)
+		if _, err := tx.ExecContext(ctx, "UPDATE codes SET wrapped = NULL WHERE grant_id = ?", id); err != nil {
+			return err
+		}
+		_, err = tx.ExecContext(ctx, "UPDATE sends SET state = 'cancelled', ended_at = ? WHERE grant_id = ? AND state = 'waiting'", s.unix(), id)
 		return err
 	})
 	return n > 0, err
@@ -370,7 +373,11 @@ func (s *Store) Cleanup(ctx context.Context, grace time.Duration) (ended []strin
 			}
 			ended = append(ended, id)
 		}
-		return rows.Err()
+		if err := rows.Err(); err != nil {
+			return err
+		}
+		_, err = tx.ExecContext(ctx, "UPDATE sends SET state = 'cancelled', ended_at = ? WHERE state = 'waiting' AND grant_id IN (SELECT id FROM grants WHERE revoked_at IS NOT NULL)", now)
+		return err
 	})
 	return ended, err
 }

@@ -35,7 +35,9 @@ const envHelp = `Settings come from the environment:
   MAILSERVER_MCP_SMTP_PORT   465 by default
   MAILSERVER_MCP_SMTP_TLS    implicit, or starttls (default on port 587)
   MAILSERVER_MCP_CA_FILE     certificate of a private authority
-  MAILSERVER_MCP_SCOPES      what the agent may do: "mail.read mail.draft" by default
+  MAILSERVER_MCP_SCOPES      what the agent may do: "mail.read mail.draft" by default.
+                             mail.organize adds moving and marking. Sending needs
+                             the HTTP service, where you can approve each message.
 `
 
 func env(name string) string { return os.Getenv("MAILSERVER_MCP_" + name) }
@@ -99,6 +101,9 @@ func runStdio(ctx context.Context, args []string) error {
 	scopes := strings.Fields(env("SCOPES"))
 	if len(scopes) == 0 {
 		scopes = []string{policy.ScopeRead, policy.ScopeDraft}
+	}
+	if slices.Contains(scopes, policy.ScopeSend) {
+		return errors.New("stdio mode can't send mail; the agent writes drafts and you send them")
 	}
 	for _, s := range scopes {
 		if !slices.Contains(policy.AllScopes, s) {

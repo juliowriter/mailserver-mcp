@@ -41,6 +41,8 @@ func New(ctx context.Context, gate *policy.Gate, caller policy.Caller, version s
 	t := &tools{gate: gate, caller: caller, server: s, allowed: allowed}
 	t.addRead()
 	t.addDraft()
+	t.addOrganize()
+	t.addSend()
 	return s, nil
 }
 
@@ -63,7 +65,7 @@ func add[In, Out any](t *tools, name, title, desc string, k kind, fn func(ctx co
 	if !t.allowed[name] {
 		return
 	}
-	destructive, open := k == destroys, name == "send_message"
+	destructive, open := k == destroys, false
 	mcp.AddTool(t.server, &mcp.Tool{Name: name, Title: title, Description: desc, Annotations: &mcp.ToolAnnotations{
 		Title: title, ReadOnlyHint: k == reads, DestructiveHint: &destructive, OpenWorldHint: &open,
 	}}, func(ctx context.Context, _ *mcp.CallToolRequest, in In) (*mcp.CallToolResult, Out, error) {
