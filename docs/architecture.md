@@ -15,11 +15,14 @@ Mail admin ──HTTPS + passkey──▶ dashboard ─┘          │
 | --- | --- |
 | `internal/config` | Load and validate the TOML file |
 | `internal/mcpserver` | Tool definitions, input and output types |
-| `internal/policy` | Scopes, sending rules, limits; the only path from a tool to mail |
+| `internal/rules` | Sending modes, scopes and limits, and how levels combine; no access to mail |
+| `internal/policy` | Applies the rules; the only path from a tool to mail |
 | `internal/approval` | Sends waiting for a person |
 | `internal/mail` | `Mailbox` and `Sender` interfaces, message IDs |
 | `internal/mail/imap`, `smtp`, `mime` | Protocol and message handling |
 | `internal/oauth` | Authorization server and consent page |
+| `internal/signin` | Password checks and limits on guessing |
+| `internal/app` | Puts the HTTP service together |
 | `internal/portal`, `internal/admin` | Web pages for users and admins |
 | `internal/vault` | Key wrapping and password encryption |
 | `internal/store`, `internal/audit` | SQLite storage and activity records |
@@ -47,3 +50,15 @@ No background job needs a password. A mailbox is opened only while a client or a
 ## Drafts
 
 IMAP can't edit a message in place. Updating a draft saves the new version and moves the old one to Trash. A draft an agent creates carries a signed header, which is how the gateway knows the agent may update it. The header is removed before sending.
+
+## Sending
+
+`send_message` runs these checks in order: the policy allows sending, the user granted `mail.send`, the number of recipients, the recipient domains, the idempotency key, and the hourly limit. The key and the limit are checked in one database transaction, so simultaneous calls can't pass both.
+
+In approval mode the message becomes a draft in the user's own mailbox. The database keeps its location and a hash, never its text. The approval page shows the draft as it is now and sends back the hash of what it showed. Approving checks every rule again, reads the draft again, and fails if the hash differs. What goes out is byte for byte what was shown, apart from the date and headers that must not leave.
+
+A send is never repeated automatically. If the connection drops at the moment of delivery, the result is `send_uncertain` and the same key can't send again.
+
+## OAuth
+
+One flow: authorization code with PKCE S256, for public clients. Clients identify themselves with a metadata document at an HTTPS address. The gateway fetches it with limits on size and time, and checks the address it connects to, so a name can't point it at an internal host. Tokens are random strings, bound to this gateway's `/mcp` address. Access tokens last an hour. Refresh tokens change on every use and end after 30 idle days.

@@ -1,0 +1,32 @@
+# Mailserver MCP with automatic HTTPS through Caddy.
+#   1. Copy ../config.toml next to this file. Set public_url and your mail
+#      server, and change these two lines:
+#        listen          = "0.0.0.0:8090"
+#        trusted_proxies = ["172.30.90.0/24"]
+#   2. MCP_HOST=mcp.example.com docker compose up -d
+services:
+  mailserver-mcp:
+    image: ghcr.io/juliowriter/mailserver-mcp:latest
+    restart: unless-stopped
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    volumes:
+      - ./config.toml:/etc/mailserver-mcp/config.toml:ro
+      - data:/var/lib/mailserver-mcp
+    networks: [web]
+  caddy:
+    image: caddy:2
+    restart: unless-stopped
+    command: caddy reverse-proxy --from ${MCP_HOST:?set MCP_HOST} --to mailserver-mcp:8090
+    ports: ["80:80", "443:443", "443:443/udp"]
+    volumes:
+      - caddy:/data
+    networks: [web]
+networks:
+  web:
+    ipam:
+      config: [{ subnet: 172.30.90.0/24 }]
+volumes:
+  data:
+  caddy:
