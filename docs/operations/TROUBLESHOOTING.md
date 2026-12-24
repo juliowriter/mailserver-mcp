@@ -16,4 +16,5 @@ Common problems and what they mean. Start with `mailserver-mcp check`, or the te
 | All agents were disconnected | A host, port or TLS mode changed, or the upgrade from `v0.9.0-rc.1`. People connect them again once |
 | "two mail servers hold the domain" at start | The message names both servers. Remove the domain from the config file and start again |
 | "the database was made by a newer version" | An older version was installed. Install the newer one again, or restore a backup |
+| One agent was disconnected, and the log says "refresh token used twice" | Two programs used the same token, for example after copying an app's data to a second computer. Connect each one by itself |
 | An admin lost the passkey | `mailserver-mcp admin create "Same name"` makes a new setup link |

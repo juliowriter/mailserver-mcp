@@ -10,6 +10,7 @@ The consent page and the portal use the same service, `internal/signin`. The mai
 
 - Attempts are counted before the mail server sees them, so guessing here can't get the gateway blocked there.
 - A successful sign-in, or a mail server that doesn't answer, doesn't use up the limits of the mailbox and the mail server.
+- After a good sign-in, the network and mailbox are remembered together for 30 days, only in memory. That pair has a limit of its own, 5 in 15 minutes, in place of those of the mailbox and the mail server. So strangers can't lock out people who signed in before. It never applies to another mailbox, and the limit for each address stays.
 - An unknown domain, an address that isn't allowed and a wrong password give the same answer, never sooner than 2 seconds.
 - Agents that are already connected don't count and keep working.
 
@@ -32,7 +33,7 @@ No background job needs a password. A mailbox is opened only while a client or a
 | The app gives its token back | `/revoke` |
 | The mail server refuses the stored password | Next tool call |
 | The mailbox moves to another server, or may no longer sign in | At once, or at the next start after a config change |
-| A replaced refresh token is used after 30 seconds | `/token` |
+| A replaced or retired refresh token is used, see [Refreshing](API.md#refreshing) | `/token` |
 | 30 days without use | Background work |
 
 Ending access destroys the encrypted password, closes open connections and cancels messages waiting for approval.

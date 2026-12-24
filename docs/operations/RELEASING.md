@@ -14,7 +14,7 @@ What runs on every pull request, and how a version is published.
 | `lint` | `golangci-lint` |
 | `integration` | The mail code against real Dovecot and Stalwart servers in Docker |
 | `fuzz` | 45 seconds each for message IDs, HTML and MIME parsing |
-| `package` | Builds the packages and tests them with `packaging/test.sh`; checks the PHP plugin's syntax |
+| `package` | Builds the packages and tests them with `packaging/test.sh`; checks the PHP plugin's syntax and which addresses it accepts |
 
 ## Publishing
 

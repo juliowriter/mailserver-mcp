@@ -2,7 +2,7 @@
 // that wait for approval.
 (rl => {
 	const url = (rl.pluginSettingsGet('mailserver-mcp', 'url') || '').trim().replace(/\/+$/, '');
-	if (!/^https?:\/\//.test(url)) return;
+	if (!/^(https:\/\/[^/]|http:\/\/(localhost|127\.0\.0\.1|\[::1\])(:\d+)?(\/|$))/i.test(url)) return;
 
 	let link, pending = 0;
 

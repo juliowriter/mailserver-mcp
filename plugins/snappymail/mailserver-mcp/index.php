@@ -12,7 +12,7 @@ class MailserverMcpPlugin extends \RainLoop\Plugins\AbstractPlugin
 		NAME        = 'Mailserver MCP',
 		AUTHOR      = 'Julio Rocha',
 		URL         = 'https://github.com/juliowriter/mailserver-mcp',
-		VERSION     = '1.0',
+		VERSION     = '1.1',
 		RELEASE     = '2026-12-24',
 		REQUIRED    = '2.36.0',
 		CATEGORY    = 'General',
@@ -36,7 +36,7 @@ class MailserverMcpPlugin extends \RainLoop\Plugins\AbstractPlugin
 		return [
 			\RainLoop\Plugins\Property::NewInstance('url')
 				->SetLabel('Gateway address')
-				->SetDescription('public_url of the gateway, such as https://mcp.example.com')
+				->SetDescription('public_url of the gateway, such as https://mcp.example.com. http:// works only for a gateway on this machine.')
 				->SetAllowedInJs(true),
 			\RainLoop\Plugins\Property::NewInstance('key_file')
 				->SetLabel('Key file')
@@ -50,6 +50,12 @@ class MailserverMcpPlugin extends \RainLoop\Plugins\AbstractPlugin
 		return $this->jsonResponse(__FUNCTION__, ['pending' => $this->pending()]);
 	}
 
+	/** The shared key may leave this machine only over HTTPS. */
+	public static function isSafe(string $url): bool
+	{
+		return 1 === \preg_match('#^(https://[^/]|http://(localhost|127\.0\.0\.1|\[::1\])(:\d+)?(/|$))#Di', $url);
+	}
+
 	private function pending(): int
 	{
 		$url = \rtrim(\trim((string) $this->Config()->Get('plugin', 'url', '')), '/');
@@ -57,7 +63,7 @@ class MailserverMcpPlugin extends \RainLoop\Plugins\AbstractPlugin
 		// The address comes from the session, never from the browser.
 		$account = $this->Manager()->Actions()->GetAccount();
 		$key = $file && \is_readable($file) ? \trim((string) \file_get_contents($file)) : '';
-		if (!$account || !$key || !\preg_match('#^https?://#', $url)) {
+		if (!$account || !$key || !static::isSafe($url)) {
 			return 0;
 		}
 		$curl = \curl_init($url . '/api/webmail/pending?mailbox=' . \rawurlencode($account->Email()));

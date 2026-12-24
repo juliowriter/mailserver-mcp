@@ -6,7 +6,7 @@ The web pages, who may open them, and how to change them.
 
 ## Portal
 
-For mailbox users, at `/portal`. They sign in with their mail password.
+For mailbox users, at `/portal`. They sign in with their mail password. Signing in again ends the earlier session of the same browser.
 
 | Page | Purpose |
 | --- | --- |
