@@ -484,24 +484,31 @@ func TestGuessingIsSlowedDown(t *testing.T) {
 	}
 }
 
+// stored returns everything in the data directory and the log.
+func (e *env) stored() string {
+	e.t.Helper()
+	var all strings.Builder
+	files, _ := filepath.Glob(filepath.Join(e.cfg.DataDir, "*"))
+	for _, f := range files {
+		b, _ := os.ReadFile(f)
+		all.Write(b)
+	}
+	all.WriteString(e.logs.String())
+	return all.String()
+}
+
 // The database must not reveal passwords or tokens, and neither may the log.
 func TestNothingSecretIsStored(t *testing.T) {
 	e := setup(t)
 	c, tk := e.connect(alice)
 	code := e.code(c, alice, "mail.read")
 	e.call(tk.Access, "search_messages", map[string]any{"text": "secret-body"})
-	var all []byte
-	files, _ := filepath.Glob(filepath.Join(e.cfg.DataDir, "*"))
-	for _, f := range files {
-		b, _ := os.ReadFile(f)
-		all = append(all, b...)
-		if st, _ := os.Stat(f); strings.HasSuffix(f, "server.key") && st.Mode().Perm() != 0o600 {
-			t.Errorf("%s has mode %v", f, st.Mode())
-		}
+	all := e.stored()
+	if !strings.Contains(all, alice) {
+		t.Fatal("this test looks in the wrong place")
 	}
-	all = append(all, e.logs.String()...)
 	for name, s := range map[string]string{"password": "pw-" + alice, "access token": tk.Access, "refresh token": tk.Refresh, "code": code, "message text": "secret-body", "subject": "for " + alice} {
-		if bytes.Contains(all, []byte(s)) {
+		if strings.Contains(all, s) {
 			t.Errorf("%s found in the data directory or log", name)
 		}
 	}

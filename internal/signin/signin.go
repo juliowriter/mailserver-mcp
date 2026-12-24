@@ -31,8 +31,6 @@ type Service struct {
 	Log    *slog.Logger
 	// Check tests a password with the mail server.
 	Check func(ctx context.Context, s *config.Server, a mail.Account) error
-	// Blocked reports whether the admin blocked a mailbox. Optional.
-	Blocked func(ctx context.Context, mailbox string) bool
 
 	byIP, byAccount *web.Limiter
 }
@@ -95,9 +93,6 @@ func (s *Service) SignIn(ctx context.Context, ip netip.Addr, address, password s
 	}
 	s.byIP.Undo(ipKey)
 	s.byAccount.Reset(accountKey)
-	if s.Blocked != nil && s.Blocked(ctx, mailbox) {
-		return mail.Account{}, ErrWrong
-	}
 	return acct, nil
 }
 

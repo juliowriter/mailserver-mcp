@@ -50,6 +50,9 @@ type Server struct {
 	PublicURL    string
 	Registration bool // allow dynamic client registration
 	ClientIP     func(*http.Request) netip.Addr
+	// Admit returns an error when the admin doesn't let this mailbox or client
+	// connect. It runs only after the password was right.
+	Admit func(ctx context.Context, mailbox, client string) error
 	// Revoked is called after a grant ends, to close its connections.
 	Revoked func(grant string)
 
@@ -375,6 +378,17 @@ func (s *Server) submitConsent(w http.ResponseWriter, r *http.Request) {
 			status = http.StatusServiceUnavailable
 		}
 		s.consent(w, status, req, f, email, err.Error(), scopes)
+		return
+	}
+	if err := s.Admit(r.Context(), acct.Address, req.client.ID); err != nil {
+		text := "Something went wrong. Try again later."
+		var me *mail.Error
+		if errors.As(err, &me) {
+			text = me.Message
+		} else {
+			s.Log.ErrorContext(r.Context(), "check admission", "error", err)
+		}
+		s.Pages.Say(w, http.StatusForbidden, web.Message{Heading: "Not connected", Text: text})
 		return
 	}
 	code, err := s.grant(r.Context(), req, acct, scopes)

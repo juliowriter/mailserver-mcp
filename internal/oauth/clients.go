@@ -17,7 +17,7 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/juliowriter/mailserver-mcp/internal/mail/mime/plain"
+	"github.com/juliowriter/mailserver-mcp/internal/plain"
 	"github.com/juliowriter/mailserver-mcp/internal/store"
 )
 

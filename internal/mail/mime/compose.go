@@ -323,3 +323,65 @@ func cleanID(s string) string {
 
 // SameMark compares two marks in constant time.
 func SameMark(a, b string) bool { return a != "" && hmac.Equal([]byte(a), []byte(b)) }
+
+// Outgoing is a stored draft made ready to send.
+type Outgoing struct {
+	Recipients []string
+	Wire       []byte // what goes to the server, without Bcc
+	Copy       []byte // what goes to the Sent folder
+}
+
+// ErrDraft means a draft can't be sent as it is.
+var ErrDraft = &mail.Error{Code: "draft_not_sendable", Message: "This draft can't be sent from here. Its sender or recipients are missing or unusual. Send it from your mail app instead."}
+
+// Ready checks a stored draft and prepares it for sending. The sender must be
+// the mailbox itself. Apart from a few header fields, the content stays byte
+// for byte what the user reviewed.
+func Ready(raw []byte, mailbox string, now time.Time) (*Outgoing, error) {
+	r, err := gomail.CreateReader(bytes.NewReader(raw))
+	if r == nil {
+		return nil, ErrDraft.With(err)
+	}
+	defer r.Close()
+	// A repeated field could show one thing and send another.
+	for _, k := range []string{"From", "To", "Cc", "Bcc", "Subject", "Content-Type"} {
+		n := 0
+		for f := r.Header.FieldsByKey(k); f.Next(); {
+			n++
+		}
+		if n > 1 {
+			return nil, ErrDraft
+		}
+	}
+	from, err := r.Header.AddressList("From")
+	if err != nil || len(from) != 1 || !strings.EqualFold(from[0].Address, mailbox) {
+		return nil, ErrDraft.With(err)
+	}
+	out := &Outgoing{}
+	seen := map[string]bool{}
+	for _, k := range []string{"To", "Cc", "Bcc"} {
+		l, err := r.Header.AddressList(k)
+		if err != nil {
+			return nil, ErrDraft.With(err)
+		}
+		for _, a := range l {
+			if !strings.Contains(a.Address, "@") || strings.ContainsAny(a.Address, "\r\n<> ") {
+				return nil, ErrDraft
+			}
+			if k := strings.ToLower(a.Address); !seen[k] {
+				seen[k] = true
+				out.Recipients = append(out.Recipients, a.Address)
+			}
+		}
+	}
+	if len(out.Recipients) == 0 {
+		return nil, mail.Invalid("The message has no recipients.")
+	}
+	head := "Date: " + now.Format(time.RFC1123Z) + "\r\n"
+	if id, _ := r.Header.MessageID(); id == "" {
+		head += "Message-ID: <" + NewMessageID(mailbox) + ">\r\n"
+	}
+	out.Copy = append([]byte(head), WithoutHeaders(raw, "Date", "Sender", "Return-Path", DraftHeader)...)
+	out.Wire = WithoutHeaders(out.Copy, "Bcc")
+	return out, nil
+}
