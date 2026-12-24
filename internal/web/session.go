@@ -50,7 +50,8 @@ func (c Cookie) Get(r *http.Request) string {
 // SafePath returns p if it stays under prefix on this site, or prefix.
 func SafePath(p, prefix string) string {
 	u, err := url.Parse(p)
-	if err != nil || u.Host != "" || u.Scheme != "" || strings.ContainsAny(p, "\\\r\n") || strings.Contains(u.Path, "..") ||
+	// The text itself must start with prefix: browsers read "///x" as a host.
+	if err != nil || !strings.HasPrefix(p, prefix) || u.Host != "" || u.Scheme != "" || strings.ContainsAny(p, "\\\r\n") || strings.Contains(u.Path, "..") ||
 		(u.Path != prefix && !strings.HasPrefix(u.Path, prefix+"/")) {
 		return prefix
 	}
