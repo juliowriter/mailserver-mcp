@@ -1,4 +1,8 @@
-# Settings and operation
+# Settings and Commands
+
+The config file, every command, admin roles, backup and logs. For mail servers in the dashboard, see [Mail servers](../mail-servers/ABOUT.md).
+
+---
 
 The file `/etc/mailserver-mcp/config.toml` holds addresses and storage. Everything about what agents may do is in the dashboard. A mail server can be in either place, but each domain in only one: if both claim it, the service refuses to start and names them. Restart the service after changing the file; dashboard changes apply to the next call.
 
@@ -32,25 +36,7 @@ Other settings:
 | Setting | Meaning | Default |
 | --- | --- | --- |
 | `[oauth] allow_dynamic_registration` | Let clients register themselves. Turn it on only if a client needs it | `false` |
-| `[webmail] key_file`, `url` | See [Webmail plugin](webmail.md) | none |
-
-## Mail servers in the dashboard
-
-Owners add them under **Mail servers**. Enter a domain, and the settings are looked up in DNS; for a known provider everything is filled in. A new server starts switched off and can be switched on after a test passes. A login in the test also shows whether moving messages and special folders work. Its password is used once and not stored.
-
-| Change | Effect |
-| --- | --- |
-| Name, folders, more domains | None for connected agents |
-| Host, port or TLS mode | All access ends, because saved passwords belong to the old address. The server stays off until a new test passes |
-| Removed domain or address | Access ends for those mailboxes |
-| Switch off | Agents stay connected and get `mail_server_disabled` until you switch it on |
-| Remove | All access ends |
-
-The same rules apply to `[[server]]` blocks when the service restarts.
-
-Domains where anyone can open a mailbox, such as `yahoo.com`, need a list of addresses. An exact domain wins over `["*"]` in the config file.
-
-If sent messages show up twice, the provider saves its own copy: switch off "Save a copy in Sent".
+| `[webmail] key_file`, `url` | See [Webmail plugin](WEBMAIL.md) | none |
 
 ## Commands
 

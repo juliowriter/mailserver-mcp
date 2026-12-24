@@ -70,16 +70,19 @@ Admins set the mode for everyone, a domain or a mailbox. Sending also needs the 
 
 ## Honest limits
 
-- An attacker who controls the running process can capture passwords as they are used. The stored ones are safe even if the database and server key are stolen. [How that works](docs/architecture.md#password-storage).
+- An attacker who controls the running process can capture passwords as they are used. The stored ones are safe even if the database and server key are stolen. [How that works](docs/accounts/ABOUT.md#password-storage).
 - The gateway can't stop a model from believing instructions hidden in an email. It limits what the model can do next.
 - What an agent reads goes to its AI provider.
 - One instance with SQLite. There is no cluster mode.
 
 ## Documentation
 
-- [Settings, commands and daily operation](docs/operation.md)
-- [Webmail plugin for SnappyMail](docs/webmail.md)
-- [Architecture](docs/architecture.md)
+- [Settings, commands and daily operation](docs/operations/SETUP.md)
+- [Mail servers and provider settings](docs/mail-servers/INDEX.md)
+- [Sending rules](docs/agents/SENDING.md), [tools and error codes](docs/agents/API.md)
+- [Webmail plugin for SnappyMail](docs/operations/WEBMAIL.md)
+- [Troubleshooting](docs/operations/TROUBLESHOOTING.md)
+- [Architecture](docs/architecture/ABOUT.md)
 - [Security policy and threat model](SECURITY.md)
 - [Contributing](CONTRIBUTING.md)
 
