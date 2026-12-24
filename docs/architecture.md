@@ -14,6 +14,8 @@ Mail admin ──HTTPS + passkey──▶ dashboard ─┘          │
 | Package | Responsibility |
 | --- | --- |
 | `internal/config` | Load and validate the TOML file |
+| `internal/servers` | The mail servers from the config file and the dashboard; the only place mail code gets them from |
+| `internal/providers` | Settings of known providers, and detection through DNS |
 | `internal/mcpserver` | Tool definitions, input and output types |
 | `internal/rules` | Sending modes, scopes and limits, and how levels combine; no access to mail |
 | `internal/policy` | Applies the rules; the only path from a tool to mail |
@@ -44,6 +46,8 @@ Message IDs are opaque. Each holds a folder, UIDVALIDITY and UID, and is signed 
 2. That key is stored only in wrapped form. The wrapping key comes from HKDF over the client's token and the server key.
 3. The database keeps token hashes, never tokens. Without a token presented by a client, nothing can be decrypted.
 4. Refreshing a token wraps the key for the new tokens and drops the old copies. The replaced refresh token keeps its copy for 30 seconds, so a network retry succeeds.
+
+A password also belongs to one mail server. The encryption covers a fingerprint of the hosts, ports and TLS modes the user signed in with, so the password can't be decrypted for any other. When a server changes, the gateway ends every grant and portal session that no longer matches, before anything is sent to the new address.
 
 No background job needs a password. A mailbox is opened only while a client or a signed-in user is present.
 

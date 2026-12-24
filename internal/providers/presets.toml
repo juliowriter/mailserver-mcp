@@ -17,3 +17,173 @@ mx_suffixes     = ["privateemail.com"]
 setup_note      = "Turn on IMAP and SMTP under \"Connect third-party apps\" in the Private Email settings, and create an application password there."
 docs_url        = "https://www.namecheap.com/support/knowledgebase/article.aspx/1179"
 verified_on     = "2026-12-24"
+
+[[preset]]
+id              = "fastmail"
+name            = "Fastmail"
+imap_host       = "imap.fastmail.com"
+imap_port       = 993
+imap_tls        = "implicit"
+smtp_host       = "smtp.fastmail.com"
+smtp_port       = 465
+smtp_tls        = "implicit"
+username_format = "email"
+save_sent       = true
+app_password    = "required"
+mx_suffixes     = ["messagingengine.com"]
+setup_note      = "Create an app password in the Fastmail settings, and sign in with the main address of the account, not an alias. Basic plans have no IMAP."
+docs_url        = "https://www.fastmail.help/hc/en-us/articles/1500000278342"
+verified_on     = "2026-12-24"
+
+[[preset]]
+id              = "hostinger"
+name            = "Hostinger Email"
+imap_host       = "imap.hostinger.com"
+imap_port       = 993
+imap_tls        = "implicit"
+smtp_host       = "smtp.hostinger.com"
+smtp_port       = 465
+smtp_tls        = "implicit"
+username_format = "email"
+save_sent       = true
+app_password    = "optional"
+mx_suffixes     = ["mx1.hostinger.com", "mx2.hostinger.com"]
+setup_note      = "Mailboxes with two-factor sign-in need an app password."
+docs_url        = "https://www.hostinger.com/support/1575756-how-to-get-email-account-configuration-details-for-hostinger-email/"
+verified_on     = "2026-12-24"
+
+[[preset]]
+id              = "ionos-us"
+name            = "IONOS (US and Canada)"
+imap_host       = "imap.ionos.com"
+imap_port       = 993
+imap_tls        = "implicit"
+smtp_host       = "smtp.ionos.com"
+smtp_port       = 465
+smtp_tls        = "implicit"
+username_format = "email"
+save_sent       = true
+app_password    = "none"
+mx_suffixes     = ["mx00.ionos.com", "mx01.ionos.com", "mx00.1and1.com", "mx01.1and1.com"]
+setup_note      = "Use the mailbox password. This is for contracts with IONOS in the US or Canada."
+docs_url        = "https://www.ionos.com/help/email/general-topics/ionos-mail-server-details-for-imap-pop3-and-smtp/"
+verified_on     = "2026-12-24"
+
+[[preset]]
+id              = "ionos-uk"
+name            = "IONOS (UK)"
+imap_host       = "imap.ionos.co.uk"
+imap_port       = 993
+imap_tls        = "implicit"
+smtp_host       = "smtp.ionos.co.uk"
+smtp_port       = 465
+smtp_tls        = "implicit"
+username_format = "email"
+save_sent       = true
+app_password    = "none"
+mx_suffixes     = ["mx00.ionos.co.uk", "mx01.ionos.co.uk", "mx00.1and1.co.uk", "mx01.1and1.co.uk"]
+setup_note      = "Use the mailbox password. This is for contracts with IONOS in the UK."
+docs_url        = "https://www.ionos.co.uk/help/email/general-topics/ionos-mail-server-details-for-imap-pop3-and-smtp/"
+verified_on     = "2026-12-24"
+
+[[preset]]
+id              = "ionos-de"
+name            = "IONOS (Germany)"
+imap_host       = "imap.ionos.de"
+imap_port       = 993
+imap_tls        = "implicit"
+smtp_host       = "smtp.ionos.de"
+smtp_port       = 465
+smtp_tls        = "implicit"
+username_format = "email"
+save_sent       = true
+app_password    = "none"
+mx_suffixes     = ["mx00.ionos.de", "mx01.ionos.de"]
+setup_note      = "Use the mailbox password. This is for contracts with IONOS in Germany."
+docs_url        = "https://www.ionos.de/hilfe/e-mail/allgemeine-themen/serverinformationen-fuer-imap-pop3-und-smtp/"
+verified_on     = "2026-12-24"
+
+[[preset]]
+id              = "mailbox-org"
+name            = "mailbox.org"
+imap_host       = "imap.mailbox.org"
+imap_port       = 993
+imap_tls        = "implicit"
+smtp_host       = "smtp.mailbox.org"
+smtp_port       = 465
+smtp_tls        = "implicit"
+username_format = "email"
+save_sent       = true
+app_password    = "optional"
+mx_suffixes     = ["mailbox.org"]
+setup_note      = "Sign in with the main address of the account. Accounts with two-factor sign-in need a mail app password that allows IMAP and SMTP."
+docs_url        = "https://kb.mailbox.org/en/business/e-mail/e-mail-configuration/"
+verified_on     = "2026-12-24"
+
+[[preset]]
+id              = "migadu"
+name            = "Migadu"
+imap_host       = "imap.migadu.com"
+imap_port       = 993
+imap_tls        = "implicit"
+smtp_host       = "smtp.migadu.com"
+smtp_port       = 465
+smtp_tls        = "implicit"
+username_format = "email"
+save_sent       = true
+app_password    = "optional"
+mx_suffixes     = ["migadu.com"]
+setup_note      = "The mailbox password works. You can also create an identity with its own password."
+docs_url        = "https://www.migadu.com/guides/"
+verified_on     = "2026-12-24"
+
+[[preset]]
+id              = "ovhcloud-eu"
+name            = "OVHcloud (Europe)"
+imap_host       = "imap.mail.ovh.net"
+imap_port       = 993
+imap_tls        = "implicit"
+smtp_host       = "smtp.mail.ovh.net"
+smtp_port       = 465
+smtp_tls        = "implicit"
+username_format = "email"
+save_sent       = true
+app_password    = "none"
+mx_suffixes     = ["mail.ovh.net"]
+setup_note      = "This is for MX Plan and Zimbra mailboxes. Email Pro and Exchange use other hosts, shown in the OVHcloud control panel."
+docs_url        = "https://docs.ovhcloud.com/en/guides/web-cloud/email-and-collaborative-solutions/mx-plan/email-generalities"
+verified_on     = "2026-12-24"
+
+[[preset]]
+id              = "ovhcloud-ca"
+name            = "OVHcloud (Americas and Asia-Pacific)"
+imap_host       = "imap.mail.ovh.ca"
+imap_port       = 993
+imap_tls        = "implicit"
+smtp_host       = "smtp.mail.ovh.ca"
+smtp_port       = 465
+smtp_tls        = "implicit"
+username_format = "email"
+save_sent       = true
+app_password    = "none"
+mx_suffixes     = ["mail.ovh.ca"]
+setup_note      = "This is for MX Plan and Zimbra mailboxes. Email Pro and Exchange use other hosts, shown in the OVHcloud control panel."
+docs_url        = "https://github.com/ovh/docs/blob/develop/pages/web_cloud/email_and_collaborative_solutions/zimbra/zimbra_mail_apps/guide.en-gb.md"
+verified_on     = "2026-12-24"
+
+[[preset]]
+id              = "zoho-us"
+name            = "Zoho Mail (US, paid)"
+imap_host       = "imappro.zoho.com"
+imap_port       = 993
+imap_tls        = "implicit"
+smtp_host       = "smtppro.zoho.com"
+smtp_port       = 465
+smtp_tls        = "implicit"
+username_format = "email"
+save_sent       = false
+app_password    = "optional"
+mx_suffixes     = ["mx.zoho.com", "mx2.zoho.com", "mx3.zoho.com"]
+setup_note      = "Turn on IMAP Access in the Zoho Mail settings. Accounts with two-factor sign-in need an app password. New free accounts have no IMAP."
+docs_url        = "https://www.zoho.com/mail/help/imap-access.html"
+verified_on     = "2026-12-24"
