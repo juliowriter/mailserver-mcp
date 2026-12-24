@@ -33,6 +33,7 @@ import (
 	"github.com/juliowriter/mailserver-mcp/internal/oauth"
 	"github.com/juliowriter/mailserver-mcp/internal/policy"
 	"github.com/juliowriter/mailserver-mcp/internal/portal"
+	"github.com/juliowriter/mailserver-mcp/internal/providers"
 	"github.com/juliowriter/mailserver-mcp/internal/servers"
 	"github.com/juliowriter/mailserver-mcp/internal/signin"
 	"github.com/juliowriter/mailserver-mcp/internal/store"
@@ -96,7 +97,15 @@ func New(ctx context.Context, cfg *config.Config, log *slog.Logger, version stri
 	if err != nil {
 		return nil, errors.Join(err, st.Close())
 	}
-	reg := servers.New(cfg.Servers)
+	reg, err := servers.Open(ctx, cfg.Servers, st)
+	if err != nil {
+		return nil, errors.Join(err, st.Close())
+	}
+	for _, s := range reg.All() {
+		if i := slices.IndexFunc(s.Domains, providers.Public); i >= 0 && s.AccessMode != config.AccessListed {
+			log.Warn("anyone with a mailbox at this provider can sign in; consider access_mode = \"listed\"", "domain", s.Domains[i])
+		}
+	}
 	a := &App{cfg: cfg, servers: reg, log: log, version: version, Store: st, vault: v, pool: imap.NewPool(), pages: pages, host: u.Host,
 		ids: v.Subkey("message-ids"), marks: v.Subkey("draft-marks"), signin: signin.New(reg, log, imap.Login),
 		rules: live{st, reg}, audit: &audit.Recorder{Store: st, Log: log}}
@@ -128,6 +137,7 @@ func New(ctx context.Context, cfg *config.Config, log *slog.Logger, version stri
 	if err := a.dash.Init(); err != nil {
 		return nil, errors.Join(fmt.Errorf("dashboard: %w", err), st.Close())
 	}
+	reg.Changed = a.reconcile
 	if err := a.reconcile(ctx); err != nil {
 		return nil, errors.Join(fmt.Errorf("check saved passwords: %w", err), st.Close())
 	}

@@ -22,13 +22,15 @@ import (
 	"github.com/juliowriter/mailserver-mcp/internal/mail/smtp"
 	"github.com/juliowriter/mailserver-mcp/internal/mcpserver"
 	"github.com/juliowriter/mailserver-mcp/internal/policy"
+	"github.com/juliowriter/mailserver-mcp/internal/providers"
 )
 
 const envHelp = `Settings come from the environment:
 
   MAILSERVER_MCP_EMAIL       your address (required)
   MAILSERVER_MCP_PASSWORD    your mailbox password (required)
-  MAILSERVER_MCP_IMAP_HOST   mail server (required)
+  MAILSERVER_MCP_PROVIDER    a name from "mailserver-mcp providers"; fills in the rest
+  MAILSERVER_MCP_IMAP_HOST   mail server (required without PROVIDER)
   MAILSERVER_MCP_IMAP_PORT   993 by default
   MAILSERVER_MCP_IMAP_TLS    implicit (default) or starttls
   MAILSERVER_MCP_SMTP_HOST   same as IMAP by default
@@ -46,6 +48,29 @@ func env(name string) string { return os.Getenv("MAILSERVER_MCP_" + name) }
 func envAccount() (*config.Server, mail.Account, error) {
 	acct := mail.Account{Address: strings.TrimSpace(env("EMAIL")), Password: env("PASSWORD")}
 	s := &config.Server{Domains: []string{"*"}, IMAPHost: env("IMAP_HOST"), IMAPTLS: env("IMAP_TLS"), SMTPHost: env("SMTP_HOST"), SMTPTLS: env("SMTP_TLS"), CAFile: env("CA_FILE")}
+	if id := env("PROVIDER"); id != "" {
+		p, ok := providers.Get(id)
+		if !ok {
+			return nil, acct, fmt.Errorf("unknown provider %q; see: mailserver-mcp providers", id)
+		}
+		// A variable that is set wins, together with the defaults for it.
+		if s.IMAPHost == "" && env("IMAP_PORT") == "" && s.IMAPTLS == "" {
+			s.IMAPPort, s.IMAPTLS = p.IMAPPort, p.IMAPTLS
+		}
+		if s.SMTPHost == "" && env("SMTP_PORT") == "" && s.SMTPTLS == "" {
+			s.SMTPPort, s.SMTPTLS = p.SMTPPort, p.SMTPTLS
+		}
+		if s.SMTPHost == "" {
+			s.SMTPHost = p.SMTPHost
+		}
+		if s.IMAPHost == "" {
+			s.IMAPHost = p.IMAPHost
+		}
+		if p.UsernameFormat == config.UserLocal {
+			_, d, _ := strings.Cut(acct.Address, "@")
+			s.UsernameFormat, s.Domains = p.UsernameFormat, []string{d}
+		}
+	}
 	if s.SMTPHost == "" {
 		s.SMTPHost = s.IMAPHost
 	}
@@ -62,7 +87,7 @@ func envAccount() (*config.Server, mail.Account, error) {
 		}
 	}
 	if s.IMAPHost == "" {
-		return nil, acct, errors.New("MAILSERVER_MCP_IMAP_HOST is not set")
+		return nil, acct, errors.New("set MAILSERVER_MCP_IMAP_HOST or MAILSERVER_MCP_PROVIDER")
 	}
 	acct.Server = s
 	return s, acct, s.Validate()
