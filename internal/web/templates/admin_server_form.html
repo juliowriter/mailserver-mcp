@@ -1,0 +1,28 @@
+{{define "body"}}{{template "admin" .}}{{end}}
+{{define "tls"}}<option value="implicit"{{if ne . "starttls"}} selected{{end}}>TLS from the start (993, 465)</option><option value="starttls"{{if eq . "starttls"}} selected{{end}}>STARTTLS (143, 587)</option>{{end}}
+{{define "content"}}{{$f := .Data}}{{$s := $f.S}}<div class="head"><h1 class="wrap">{{.Title}}</h1></div>
+{{if $f.Error}}<p class="note bad form" role="alert">{{$f.Error}}</p>{{end}}
+{{with $f.Preset}}{{if .ID}}<div class="note form"><b>Settings for {{.Name}}</b><br>{{.SetupNote}} <a href="{{.DocsURL}}" rel="noreferrer">Their instructions</a>, checked {{.VerifiedOn}}.</div>{{end}}{{end}}
+<form class="form" method="post" action="/admin/servers/save"><input type="hidden" name="id" value="{{$f.ID}}"><input type="hidden" name="preset" value="{{$s.Preset}}">
+<fieldset class="card"><legend>Mail server</legend>
+<div class="field"><label for="name">Name</label><input id="name" name="name" type="text" maxlength="100" value="{{$s.Name}}" placeholder="Our mail"></div>
+<div class="field"><label for="domains">Domains, one on each line</label><textarea id="domains" name="domains" rows="2" required spellcheck="false">{{$f.Domains}}</textarea></div></fieldset>
+<fieldset class="card"><legend>Who can sign in</legend>
+{{if $f.Listed}}<p class="note warn small">Anyone can open a mailbox at this provider, so list the addresses you want to allow.</p>{{end}}
+<label class="pick"><input type="radio" name="access_mode" value="domain"{{if ne $s.AccessMode "listed"}} checked{{end}}><span><b>Everyone with a mailbox in these domains</b></span></label>
+<label class="pick"><input type="radio" name="access_mode" value="listed"{{if eq $s.AccessMode "listed"}} checked{{end}}><span><b>Only these addresses</b></span></label>
+<label for="addresses" class="small">Addresses, one on each line</label><textarea id="addresses" name="addresses" rows="3" spellcheck="false">{{$f.Addresses}}</textarea></fieldset>
+<fieldset class="card"><legend>Connection</legend><div class="pair">
+<div class="field"><label for="ih">IMAP host</label><input id="ih" name="imap_host" type="text" required value="{{$s.IMAPHost}}" autocapitalize="none" spellcheck="false" placeholder="imap.example.com"></div>
+<div class="field"><label for="ip">IMAP port</label><input id="ip" name="imap_port" type="number" min="1" max="65535" required value="{{$s.IMAPPort}}"></div></div>
+<div class="field"><label for="it">IMAP security</label><select id="it" name="imap_tls">{{template "tls" $s.IMAPTLS}}</select></div>
+<div class="pair"><div class="field"><label for="sh">SMTP host</label><input id="sh" name="smtp_host" type="text" required value="{{$s.SMTPHost}}" autocapitalize="none" spellcheck="false" placeholder="smtp.example.com"></div>
+<div class="field"><label for="sp">SMTP port</label><input id="sp" name="smtp_port" type="number" min="1" max="65535" required value="{{$s.SMTPPort}}"></div></div>
+<div class="field"><label for="st">SMTP security</label><select id="st" name="smtp_tls">{{template "tls" $s.SMTPTLS}}</select></div>
+<label class="pick"><input type="checkbox" name="other_ports" value="1"{{if $f.OtherPorts}} checked{{end}}><span>This server uses unusual ports</span></label></fieldset>
+<fieldset class="card"><legend>Login and sent mail</legend>
+<div class="field"><label for="uf">Login name</label><select id="uf" name="username_format"><option value="email">The whole address: ana@example.com</option><option value="local_part"{{if eq $s.UsernameFormat "local_part"}} selected{{end}}>Only the first part: ana</option></select></div>
+<label class="pick"><input type="checkbox" name="save_sent" value="1"{{if $f.SaveSent}} checked{{end}}><span><b>Save a copy in Sent</b><span class="soft small">Switch it off if sent messages show up twice.</span></span></label>
+<p class="small soft">Folder names are found automatically. Fill these in only if the wrong folder is used.</p>
+<div class="pair"><div><label for="fs">Sent</label><input id="fs" name="sent" type="text" value="{{$s.Folders.Sent}}"></div><div><label for="fd">Drafts</label><input id="fd" name="drafts" type="text" value="{{$s.Folders.Drafts}}"></div><div><label for="ft">Trash</label><input id="ft" name="trash" type="text" value="{{$s.Folders.Trash}}"></div></div></fieldset>
+<div class="actions"><button>Save</button><a class="button quiet" href="{{if $f.ID}}/admin/servers/{{$f.ID}}{{else}}/admin/servers{{end}}">Cancel</a></div></form>{{end}}

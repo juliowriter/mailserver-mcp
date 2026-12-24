@@ -102,7 +102,7 @@ func (d *Dashboard) level(r *request) (string, error) {
 	if !r.covers(l) {
 		return "", errForbidden
 	}
-	if !d.Serves(n) {
+	if _, ok := d.Servers.Holder(n); !ok {
 		return "", wrong("No configured mail server holds " + n + ".")
 	}
 	return l, nil

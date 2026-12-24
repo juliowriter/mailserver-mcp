@@ -233,6 +233,8 @@ func TestRolesOnEveryRoute(t *testing.T) {
 		"GET /admin": o + d + v, "POST /admin/pause": o, "GET /admin/users": o + d + v, "GET /admin/users/{mailbox}": o + d + v,
 		"POST /admin/users/{mailbox}/block": o + d, "POST /admin/users/{mailbox}/revoke": o + d,
 		"GET /admin/agents": o + v, "POST /admin/agents/status": o, "POST /admin/agents/new": o,
+		"GET /admin/servers": o + d + v, "GET /admin/servers/new": o, "POST /admin/servers/save": o, "GET /admin/servers/{id}": o + d + v, "GET /admin/servers/{id}/edit": o,
+		"POST /admin/servers/{id}/test": o, "POST /admin/servers/{id}/enable": o, "POST /admin/servers/{id}/delete": o,
 		"GET /admin/policies": o + d + v, "GET /admin/policies/edit": o + d, "POST /admin/policies/edit": o + d,
 		"GET /admin/activity": o + d + v, "POST /admin/activity/export": o + d + v, "POST /admin/activity/retention": o,
 		"GET /admin/health": o + v, "POST /admin/health": o, "GET /admin/admins": o + v, "POST /admin/admins/invite": o, "POST /admin/admins/remove": o,
@@ -254,7 +256,7 @@ func TestRolesOnEveryRoute(t *testing.T) {
 			t.Errorf("%s is not in this test", m[1])
 			continue
 		}
-		method, path, _ := strings.Cut(strings.ReplaceAll(m[1], "{mailbox}", alice), " ")
+		method, path, _ := strings.Cut(strings.NewReplacer("{mailbox}", alice, "{id}", "config:example.com").Replace(m[1]), " ")
 		for role, b := range bs {
 			if role != "" && path == "/admin/logout" {
 				continue
@@ -286,13 +288,13 @@ func TestDomainAdminSeesOnlyTheirDomain(t *testing.T) {
 	ctx := context.Background()
 	_ = e.app.Store.SetPolicy(ctx, "example.com", rules.Settings{SendsPerHour: ptr(7)})
 	_ = e.app.Store.AddActivity(ctx, store.Activity{At: time.Now(), Mailbox: alice, ClientName: "x", Tool: "get_message", Result: "ok"})
-	for _, p := range []string{"/admin", "/admin/users", "/admin/users?q=alice", "/admin/policies", "/admin/activity", "/admin/activity?user=" + alice} {
+	for _, p := range []string{"/admin", "/admin/users", "/admin/users?q=alice", "/admin/servers", "/admin/policies", "/admin/activity", "/admin/activity?user=" + alice} {
 		status, body := b.do("GET", p, nil, nil, "")
 		if status != 200 || strings.Contains(strings.ReplaceAll(body, `value="`+alice, ""), "example.com") || strings.Contains(body, "Test agent") {
 			t.Errorf("%s: %d shows another domain", p, status)
 		}
 	}
-	for _, r := range [][2]string{{"GET", "/admin/users/" + alice}, {"POST", "/admin/users/" + alice + "/block"}, {"POST", "/admin/users/" + alice + "/revoke"}} {
+	for _, r := range [][2]string{{"GET", "/admin/users/" + alice}, {"GET", "/admin/servers/config:example.com"}, {"POST", "/admin/users/" + alice + "/block"}, {"POST", "/admin/users/" + alice + "/revoke"}} {
 		if status, _ := b.do(r[0], r[1], url.Values{"on": {"1"}}, nil, ""); status != 404 {
 			t.Errorf("%s: %d", r[1], status)
 		}
@@ -358,7 +360,7 @@ func TestAdminPagesShowNoContent(t *testing.T) {
 	e.call(tk.Access, "search_messages", map[string]any{"subject": "secret-subject"})
 	e.call(tk.Access, "get_message", map[string]any{"message_id": idForm.FindStringSubmatch(e.call(tk.Access, "search_messages", nil))[1]})
 	b := e.admin("Ana", store.RoleOwner)
-	for _, p := range []string{"/admin", "/admin/users", "/admin/users/" + alice, "/admin/agents", "/admin/policies", "/admin/policies/edit", "/admin/policies/edit?level=" + alice, "/admin/activity", "/admin/health", "/admin/admins"} {
+	for _, p := range []string{"/admin", "/admin/users", "/admin/users/" + alice, "/admin/agents", "/admin/servers", "/admin/servers/config:example.com", "/admin/policies", "/admin/policies/edit", "/admin/policies/edit?level=" + alice, "/admin/activity", "/admin/health", "/admin/admins"} {
 		status, body := b.do("GET", p, nil, nil, "")
 		if status != 200 || !strings.Contains(body, "</html>") {
 			t.Errorf("%s: %d", p, status)

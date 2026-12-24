@@ -16,6 +16,9 @@ import (
 
 	"github.com/go-webauthn/webauthn/webauthn"
 
+	"github.com/juliowriter/mailserver-mcp/internal/config"
+	"github.com/juliowriter/mailserver-mcp/internal/providers"
+	"github.com/juliowriter/mailserver-mcp/internal/servers"
 	"github.com/juliowriter/mailserver-mcp/internal/store"
 	"github.com/juliowriter/mailserver-mcp/internal/vault"
 	"github.com/juliowriter/mailserver-mcp/internal/web"
@@ -58,8 +61,12 @@ type Dashboard struct {
 	Version  string
 	// Revoke ends a grant and closes its connections.
 	Revoke func(ctx context.Context, grant, why string) error
-	// Serves reports whether a configured mail server holds a domain.
-	Serves func(domain string) bool
+	// Servers holds the mail servers.
+	Servers *servers.Registry
+	// Detect looks up which provider a domain uses.
+	Detect func(ctx context.Context, domain string) providers.Found
+	// Test tries a mail server, and a login if address isn't empty.
+	Test func(ctx context.Context, s *config.Server, address, password string) []HealthResult
 	// Health returns the latest check, or runs it again.
 	Health func(ctx context.Context, again bool) Health
 
@@ -67,6 +74,7 @@ type Dashboard struct {
 	cookie     web.Cookie
 	ceremonies ceremonies
 	tries      *web.Limiter
+	tests      *web.Limiter
 }
 
 // Init prepares the dashboard after its fields are set.
@@ -78,6 +86,7 @@ func (d *Dashboard) Init() error {
 	d.auth, err = webauthn.New(&webauthn.Config{RPID: u.Hostname(), RPDisplayName: "Mailserver MCP", RPOrigins: []string{u.Scheme + "://" + u.Host}})
 	d.cookie = web.Cookie{Name: "msm_admin", Secure: u.Scheme == "https", Strict: true}
 	d.tries = &web.Limiter{Max: 60, Window: 15 * time.Minute}
+	d.tests = &web.Limiter{Max: 15, Window: 15 * time.Minute}
 	return err
 }
 
@@ -155,6 +164,14 @@ var routes = []route{
 	{"GET /admin/agents", overall, (*Dashboard).agents},
 	{"POST /admin/agents/status", ownersOnly, (*Dashboard).agentStatus},
 	{"POST /admin/agents/new", ownersOnly, (*Dashboard).newAgents},
+	{"GET /admin/servers", anyone, (*Dashboard).servers},
+	{"GET /admin/servers/new", ownersOnly, (*Dashboard).newServer},
+	{"POST /admin/servers/save", ownersOnly, (*Dashboard).saveServer},
+	{"GET /admin/servers/{id}", anyone, (*Dashboard).server},
+	{"GET /admin/servers/{id}/edit", ownersOnly, (*Dashboard).editServer},
+	{"POST /admin/servers/{id}/test", ownersOnly, (*Dashboard).testServer},
+	{"POST /admin/servers/{id}/enable", ownersOnly, (*Dashboard).enableServer},
+	{"POST /admin/servers/{id}/delete", ownersOnly, (*Dashboard).deleteServer},
 	{"GET /admin/policies", anyone, (*Dashboard).policies},
 	{"GET /admin/policies/edit", manages, (*Dashboard).editPolicy},
 	{"POST /admin/policies/edit", manages, (*Dashboard).savePolicy},
@@ -249,7 +266,8 @@ type frame struct {
 
 var notices = map[string]string{
 	"saved": "Saved. It applies from the next call.", "revoked": "Access ended and connections closed.", "blocked": "Mailbox blocked.", "unblocked": "Mailbox unblocked.",
-	"paused": "All agents are paused.", "resumed": "Agents can work again.", "removed": "Admin removed.", "checked": "Checks finished.",
+	"paused": "All agents are paused.", "resumed": "Agents can work again.", "removed": "Admin removed.",
+	"server": "Mail server saved.", "server_on": "People in these domains can now connect agents.", "server_off": "Switched off. Agents stay connected but can't reach mail until you switch it on again.", "server_gone": "Mail server removed.", "checked": "Checks finished.",
 }
 
 func (d *Dashboard) show(w http.ResponseWriter, r *request, title, page string, data any) error {

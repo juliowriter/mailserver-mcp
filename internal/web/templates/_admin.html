@@ -4,6 +4,7 @@
 <a href="/admin"{{if eq .Page "overview"}} aria-current="page"{{end}}>Overview</a>
 <a href="/admin/users"{{if or (eq .Page "users") (eq .Page "user")}} aria-current="page"{{end}}>Users</a>
 {{if ne .Admin.Role "domain"}}<a href="/admin/agents"{{if eq .Page "agents"}} aria-current="page"{{end}}>Agents</a>{{end}}
+<a href="/admin/servers"{{if or (eq .Page "servers") (eq .Page "server") (eq .Page "server_form") (eq .Page "server_find")}} aria-current="page"{{end}}>Mail servers</a>
 <a href="/admin/policies"{{if or (eq .Page "policies") (eq .Page "policy")}} aria-current="page"{{end}}>Policies</a>
 <a href="/admin/activity"{{if eq .Page "activity"}} aria-current="page"{{end}}>Activity</a>
 {{if ne .Admin.Role "domain"}}<a href="/admin/health"{{if eq .Page "health"}} aria-current="page"{{end}}>Health</a>
@@ -20,6 +21,11 @@
 </div>{{end}}
 
 {{define "role"}}{{if eq . "owner"}}Owner{{else if eq . "domain"}}Domain admin{{else}}Viewer{{end}}{{end}}
+
+{{define "server_state"}}{{if .Disabled}}<span class="tag warn">off</span>{{else}}<span class="tag good">on</span>{{end}}{{end}}
+
+{{define "checks"}}<div class="table"><table><thead><tr><th>Check</th><th>Result</th><th>Detail</th><th class="num">Time</th></tr></thead><tbody>
+{{range .}}<tr><td>{{.Name}}</td><td>{{if eq .Level "ok"}}<span class="tag good">ok</span>{{else if eq .Level "warning"}}<span class="tag warn">warning</span>{{else}}<span class="tag bad">failed</span>{{end}}</td><td class="wrap">{{.Detail}}{{if .Fix}}<br><span class="small">{{.Fix}}</span>{{end}}</td><td class="num">{{if .Latency}}{{.Latency.Milliseconds}} ms{{end}}</td></tr>{{end}}</tbody></table></div>{{end}}
 
 {{define "result"}}{{if eq . "ok"}}<span class="tag good">ok</span>{{else if or (eq . "waiting") (eq . "repeated")}}<span class="tag">{{.}}</span>{{else}}<span class="tag bad">{{.}}</span>{{end}}{{end}}
 

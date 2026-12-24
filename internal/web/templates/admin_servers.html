@@ -1,0 +1,7 @@
+{{define "body"}}{{template "admin" .}}{{end}}
+{{define "content"}}<div class="head"><div><h1>Mail servers</h1><p class="soft">Where people's mail is, and who can sign in.</p></div>
+{{if .Owner}}<a class="button" href="/admin/servers/new">Add a mail server</a>{{end}}</div>
+<div class="table"><table><thead><tr><th>Name</th><th>Domains</th><th>Who can sign in</th><th>State</th><th>Last test</th></tr></thead>
+<tbody>{{range .Data}}<tr><td class="wrap"><a href="/admin/servers/{{.ID}}">{{.Title}}</a>{{if eq .Source "config"}}<br><span class="soft small">from the config file</span>{{end}}</td><td class="wrap">{{join .Domains ", "}}</td><td>{{if eq .AccessMode "listed"}}Listed addresses{{else}}Everyone in the domains{{end}}</td><td>{{template "server_state" .}}</td>
+<td class="fit">{{if eq .Source "config"}}{{if ne $.Admin.Role "domain"}}<a href="/admin/health">Health</a>{{end}}{{else if .TestedAt.IsZero}}never{{else}}{{if .TestOK}}passed{{else}}<span class="tag bad">failed</span>{{end}} {{ago .TestedAt}}{{end}}</td></tr>
+{{else}}<tr><td colspan="5" class="empty">No mail server yet.{{if .Owner}} Add one so that people can connect their agents.{{end}}</td></tr>{{end}}</tbody></table></div>{{end}}

@@ -1,0 +1,21 @@
+{{define "body"}}{{template "admin" .}}{{end}}
+{{define "content"}}{{$d := .Data}}{{$s := $d.S}}<div class="head"><div><h1 class="wrap">{{$s.Title}}</h1><p>{{template "server_state" $s}}</p></div>
+{{if $d.Editable}}<a class="button quiet" href="{{$d.Path}}/edit">Change</a>{{end}}</div>
+{{if $d.Error}}<p class="note bad" role="alert">{{$d.Error}}</p>{{end}}
+<div class="card"><dl class="facts small"><div><dt>Domains</dt><dd>{{join $s.Domains ", "}}</dd></div>
+<div><dt>Sign-in</dt><dd>{{if eq $s.AccessMode "listed"}}Only {{join $s.Addresses ", "}}{{else}}Everyone with a mailbox in these domains{{end}}</dd></div>
+<div><dt>IMAP</dt><dd>{{$s.IMAPHost}}, port {{$s.IMAPPort}}, {{if eq $s.IMAPTLS "implicit"}}TLS{{else}}STARTTLS{{end}}</dd></div><div><dt>SMTP</dt><dd>{{$s.SMTPHost}}, port {{$s.SMTPPort}}, {{if eq $s.SMTPTLS "implicit"}}TLS{{else}}STARTTLS{{end}}</dd></div>
+<div><dt>Login name</dt><dd>{{if eq $s.UsernameFormat "local_part"}}The part before the @{{else}}The whole address{{end}}</dd></div><div><dt>Sent copy</dt><dd>{{if $d.SavesSent}}Saved by the gateway{{else}}Left to the mail server{{end}}</dd></div></dl>
+{{if eq $s.Source "config"}}<p class="small soft">This server is in the config file. Change it there and restart the gateway.</p>{{end}}</div>
+{{if $d.Results}}<h2>Test results</h2>{{if $s.TestOK}}<p class="note" role="status">The test passed.{{if and $s.Disabled $d.Editable}} You can switch the server on now.{{end}}</p>{{else}}<p class="note bad" role="alert">The test failed. See what to fix below.</p>{{end}}{{template "checks" $d.Results}}{{end}}
+{{if $d.Editable}}<h2>Test the connection</h2>
+<form class="card form" method="post" action="{{$d.Path}}/test" autocomplete="off">
+{{with $d.Preset}}{{if .ID}}<p class="small">{{.SetupNote}} <a href="{{.DocsURL}}" rel="noreferrer">Their instructions</a></p>{{end}}{{end}}
+<p class="small soft">Add a login to test more. The password is used once and not stored.</p>
+<div class="pair"><div class="field"><label for="email">Email address (optional)</label><input id="email" name="email" type="email" autocomplete="off"></div>
+<div class="field"><label for="password">{{if eq $d.Preset.AppPassword "required"}}App password{{else}}Password{{end}}</label><input id="password" name="password" type="password" autocomplete="new-password"></div></div>
+<button{{if $s.TestOK}} class="quiet"{{end}}>Test</button></form>
+<h2>{{if $s.Disabled}}Switch on{{else}}Switch off or remove{{end}}</h2>
+<div class="card form">{{if $s.Disabled}}<p>{{if $s.TestOK}}People can sign in once the server is on.{{else}}The server can be switched on after a test passes.{{end}}</p>{{else}}<p>Switching off keeps agents connected, but they can't reach mail until you switch it on again. Removing the server ends their access.</p>{{end}}
+<div class="actions"><form method="post" action="{{$d.Path}}/enable">{{if $s.Disabled}}<button name="on" value="1"{{if not $s.TestOK}} disabled{{end}}>Switch on</button>{{else}}<button class="quiet" name="on" value="0">Switch off</button>{{end}}</form>
+<form method="post" action="{{$d.Path}}/delete"><button class="danger">Remove</button></form></div></div>{{end}}{{end}}
