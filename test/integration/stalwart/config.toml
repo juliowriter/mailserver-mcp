@@ -1,0 +1,47 @@
+[server]
+hostname = "localhost"
+
+[server.listener.submission]
+bind = ["[::]:587"]
+protocol = "smtp"
+
+[server.listener.imaptls]
+bind = ["[::]:993"]
+protocol = "imap"
+tls.implicit = true
+
+[certificate.default]
+cert = "%{file:/certs/cert.pem}%"
+private-key = "%{file:/certs/key.pem}%"
+default = true
+
+[storage]
+data = "sqlite"
+fts = "sqlite"
+blob = "sqlite"
+lookup = "sqlite"
+directory = "memory"
+
+[store.sqlite]
+type = "sqlite"
+path = "/tmp/stalwart.db"
+
+[directory.memory]
+type = "memory"
+
+[[directory.memory.principals]]
+class = "individual"
+name = "alice@example.com"
+secret = "integration"
+email = ["alice@example.com"]
+
+[[directory.memory.principals]]
+class = "individual"
+name = "bob@example.com"
+secret = "integration"
+email = ["bob@example.com"]
+
+[tracer.stdout]
+type = "stdout"
+level = "info"
+enable = true
