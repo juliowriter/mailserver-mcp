@@ -94,9 +94,10 @@ func (s *Store) Standing(ctx context.Context, mailbox, client string) (*Standing
 			return nil, err
 		}
 		var to any = &out.Domain
-		if level == "" {
+		switch level {
+		case "":
 			to = &out.Global
-		} else if level == mailbox {
+		case mailbox:
 			to = &out.Mailbox
 		}
 		if err := json.Unmarshal([]byte(raw), to); err != nil {
