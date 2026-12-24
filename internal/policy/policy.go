@@ -11,49 +11,32 @@ import (
 	"time"
 
 	"github.com/juliowriter/mailserver-mcp/internal/mail"
+	"github.com/juliowriter/mailserver-mcp/internal/rules"
 )
 
-// Scopes an agent can be granted.
+// The rules themselves live in a package without mail access.
+type (
+	Effective = rules.Effective
+	Mode      = rules.Mode
+)
+
+// Names from the rules package.
 const (
-	ScopeRead     = "mail.read"
-	ScopeDraft    = "mail.draft"
-	ScopeOrganize = "mail.organize"
-	ScopeSend     = "mail.send"
+	ScopeRead     = rules.ScopeRead
+	ScopeDraft    = rules.ScopeDraft
+	ScopeOrganize = rules.ScopeOrganize
+	ScopeSend     = rules.ScopeSend
+
+	DraftsOnly = rules.DraftsOnly
+	Approval   = rules.Approval
+	Direct     = rules.Direct
 )
 
-// AllScopes lists every scope, from least to most powerful.
-var AllScopes = []string{ScopeRead, ScopeDraft, ScopeOrganize, ScopeSend}
-
-// ToolScopes maps each tool to the scope it needs. A tool that isn't listed
-// can't run.
-var ToolScopes = map[string]string{
-	"list_folders":    ScopeRead,
-	"search_messages": ScopeRead,
-	"get_message":     ScopeRead,
-	"get_thread":      ScopeRead,
-	"get_attachment":  ScopeRead,
-	"create_draft":    ScopeDraft,
-	"update_draft":    ScopeDraft,
-}
-
-// Mode says what happens when an agent sends.
-type Mode string
-
-// Sending modes, from strictest to loosest.
-const (
-	DraftsOnly Mode = "drafts"
-	Approval   Mode = "approval"
-	Direct     Mode = "direct"
+// AllScopes and ToolScopes come from the rules package.
+var (
+	AllScopes  = rules.AllScopes
+	ToolScopes = rules.ToolScopes
 )
-
-// Effective is the policy that applies to one mailbox.
-type Effective struct {
-	Mode          Mode
-	Scopes        []string
-	MaxRecipients int
-	SendsPerHour  int
-	Recipients    []string // allowed recipient domains; empty allows all
-}
 
 // Caller is an authenticated agent acting for a mailbox.
 type Caller struct {
@@ -93,7 +76,7 @@ type Record struct {
 	Folder     string
 	Count      int
 	Recipients []string
-	Result     string // "ok" or an error code
+	Result     string // "ok", "waiting" or an error code
 	Duration   time.Duration
 }
 
@@ -119,6 +102,9 @@ type Gate struct {
 	Open func(ctx context.Context, c Caller) (*Access, error)
 	// Rejected is called when the mail server refuses the stored password.
 	Rejected func(ctx context.Context, c Caller)
+	// Submit sends a message that passed every rule, or stores it for
+	// approval. Without it nothing can be sent.
+	Submit func(ctx context.Context, eff Effective, c Caller, a *Access, m Message, rec *Record) (Outcome, error)
 }
 
 // Allowed returns the tools that policy lets this mailbox use, whether or not
@@ -130,13 +116,9 @@ func (g *Gate) Allowed(ctx context.Context, c Caller) (map[string]bool, error) {
 	}
 	out := map[string]bool{}
 	for tool, scope := range ToolScopes {
-		out[tool] = allows(eff, scope)
+		out[tool] = eff.Allows(scope)
 	}
 	return out, nil
-}
-
-func allows(eff Effective, scope string) bool {
-	return slices.Contains(eff.Scopes, scope) && (scope != ScopeSend || eff.Mode == Approval || eff.Mode == Direct)
 }
 
 func (g *Gate) check(ctx context.Context, c Caller, tool string) (Effective, error) {
@@ -148,7 +130,7 @@ func (g *Gate) check(ctx context.Context, c Caller, tool string) (Effective, err
 	if err != nil {
 		return eff, err
 	}
-	if !allows(eff, scope) {
+	if !eff.Allows(scope) {
 		return eff, ErrNotAllow
 	}
 	if !slices.Contains(c.Scopes, scope) {
@@ -160,6 +142,9 @@ func (g *Gate) check(ctx context.Context, c Caller, tool string) (Effective, err
 // Do runs one tool call. fn runs only when policy allows the tool, and may
 // fill in rec's folder and count.
 func (g *Gate) Do(ctx context.Context, c Caller, tool string, fn func(ctx context.Context, a *Access, rec *Record) error) error {
+	if ToolScopes[tool] == ScopeSend {
+		return ErrNotAllow // sending has its own path with more checks
+	}
 	return g.run(ctx, c, tool, func(ctx context.Context, _ Effective, a *Access, rec *Record) error { return fn(ctx, a, rec) })
 }
 
@@ -173,7 +158,9 @@ func (g *Gate) run(ctx context.Context, c Caller, tool string, fn func(context.C
 		}
 	}
 	rec.Duration = time.Since(rec.Time)
-	rec.Result = "ok"
+	if rec.Result == "" {
+		rec.Result = "ok"
+	}
 	if err != nil {
 		var me *mail.Error
 		if !errors.As(err, &me) {

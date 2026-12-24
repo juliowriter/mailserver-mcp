@@ -15,8 +15,8 @@ Mailserver MCP is a single Go binary that a mail admin installs next to any stan
 | Step | Contents | State |
 | --- | --- | --- |
 | 1. Mail core | IMAP, SMTP and MIME, read and draft tools, `stdio`, `check` | done |
-| 2. Accounts | HTTP mode, OAuth, encrypted storage, several servers | in progress |
-| 3. Policy | Organize and send tools, sending modes, limits, activity records | planned |
+| 2. Accounts | HTTP mode, OAuth, encrypted storage, several servers | done |
+| 3. Policy | Organize and send tools, sending modes, limits, activity records | done |
 | 4. Web | User portal, approvals, admin dashboard, roles | planned |
 | 5. Release | Packages, SnappyMail plugin, documentation | planned |
 

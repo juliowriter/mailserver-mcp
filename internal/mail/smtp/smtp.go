@@ -71,6 +71,9 @@ func (s *Sender) connect(ctx context.Context, login bool) (*gosmtp.Client, func(
 	return c, func() { stop(); _ = c.Close() }, nil
 }
 
+// SavesSent reports whether the gateway must copy sent mail to Sent.
+func (s *Sender) SavesSent() bool { return s.Server.SavesSent() }
+
 // MaxSize asks the server for its message size limit.
 func (s *Sender) MaxSize(ctx context.Context) (int64, error) {
 	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
