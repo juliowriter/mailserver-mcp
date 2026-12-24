@@ -119,7 +119,7 @@ func (p *Portal) signedIn(h func(http.ResponseWriter, *http.Request, *session) e
 				next = r.URL.Path
 			}
 			p.cookie().Clear(w)
-			http.Redirect(w, r, "/portal/login?next="+next, http.StatusSeeOther)
+			http.Redirect(w, r, "/portal/login?next="+next, http.StatusSeeOther) //nolint:gosec // always this site; login checks next with SafePath
 		case errors.Is(err, mail.ErrAuth) && s != nil:
 			p.end(w, r, s)
 			http.Redirect(w, r, "/portal/login", http.StatusSeeOther)
@@ -137,11 +137,12 @@ func (p *Portal) signedIn(h func(http.ResponseWriter, *http.Request, *session) e
 
 func (p *Portal) showLogin(w http.ResponseWriter, r *http.Request) {
 	next := web.SafePath(r.URL.Query().Get("next"), "/portal")
-	if _, err := p.load(r); err == nil {
-		http.Redirect(w, r, next, http.StatusSeeOther)
+	email, _ := signin.Normalize(r.URL.Query().Get("email"))
+	// Webmail passes the address in use, which may differ from the last one.
+	if s, err := p.load(r); err == nil && (email == "" || email == s.account.Address) {
+		http.Redirect(w, r, next, http.StatusSeeOther) //nolint:gosec // SafePath keeps next on this site
 		return
 	}
-	email, _ := signin.Normalize(r.URL.Query().Get("email"))
 	p.Pages.Render(w, http.StatusOK, "portal_login", map[string]any{"Title": "Sign in", "Next": next, "Email": email})
 }
 
@@ -163,7 +164,7 @@ func (p *Portal) login(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	p.cookie().Set(w, token, sessionLife)
-	http.Redirect(w, r, next, http.StatusSeeOther)
+	http.Redirect(w, r, next, http.StatusSeeOther) //nolint:gosec // SafePath keeps next on this site
 }
 
 func (p *Portal) end(w http.ResponseWriter, r *http.Request, s *session) {

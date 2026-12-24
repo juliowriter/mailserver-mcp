@@ -228,9 +228,10 @@ func (d *Dashboard) fail(w http.ResponseWriter, r *request, err error) {
 		return
 	}
 	heading := "That didn't work"
-	if f.status == http.StatusForbidden {
+	switch f.status {
+	case http.StatusForbidden:
 		heading = "Not allowed"
-	} else if f.status == http.StatusNotFound {
+	case http.StatusNotFound:
 		heading = "Page not found"
 	}
 	d.Pages.Say(w, f.status, web.Message{Heading: heading, Text: f.text, Link: "/admin", LinkText: "Back to the dashboard"})
