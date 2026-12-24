@@ -17,9 +17,6 @@ import (
 	"github.com/juliowriter/mailserver-mcp/internal/store"
 )
 
-// custom stands for settings typed by hand.
-const custom = "custom"
-
 func serverPath(id string) string { return "/admin/servers/" + url.PathEscape(id) }
 
 // visible returns a server as the admin may see it. Domain admins see it only
