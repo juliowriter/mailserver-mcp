@@ -64,3 +64,60 @@ func TestRefusalsTakeAsLong(t *testing.T) {
 		t.Errorf("%d logins", *n)
 	}
 }
+
+// Strangers must not be able to lock out someone who signed in before.
+func TestKnownNetworkIsNotLockedOut(t *testing.T) {
+	s, _ := service(t, nil)
+	right := func(_ context.Context, _ *config.Server, a mail.Account) error {
+		if a.Password == "right" {
+			return nil
+		}
+		return mail.ErrAuth
+	}
+	s.Check = right
+	const alice, mallory = "alice@example.com", "mallory@example.com"
+	home, evil := ip(1), ip(2)
+	for _, a := range []struct {
+		ip   netip.Addr
+		mail string
+	}{{home, alice}, {evil, mallory}} {
+		if _, err := s.SignIn(t.Context(), a.ip, a.mail, "right"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for i := range 200 { // both the mailbox and the server limit
+		_, _ = s.SignIn(t.Context(), ip(100+i), alice, "x")
+		_, _ = s.SignIn(t.Context(), ip(400+i), fmt.Sprintf("u%d@example.com", i), "x")
+	}
+	if _, err := s.SignIn(t.Context(), home, alice, "right"); err != nil {
+		t.Errorf("a known user is locked out: %v", err)
+	}
+	// Being known for one mailbox is no help with another one.
+	if _, err := s.SignIn(t.Context(), evil, alice, "right"); !errors.Is(err, ErrTooMany) {
+		t.Errorf("a known network skipped the limit of another mailbox: %v", err)
+	}
+	if _, err := s.SignIn(t.Context(), evil, "bob@example.com", "right"); !errors.Is(err, ErrTooMany) {
+		t.Errorf("a known network skipped the server limit: %v", err)
+	}
+	// A known network can't guess without end either.
+	var err error
+	for range 6 {
+		_, err = s.SignIn(t.Context(), home, alice, "x")
+	}
+	if !errors.Is(err, ErrTooMany) {
+		t.Errorf("a known network has no limit: %v", err)
+	}
+}
+
+func TestKnownNetworkIsForgotten(t *testing.T) {
+	s, _ := service(t, nil)
+	s.remember("a")
+	s.known["a"] = time.Now().Add(-knownFor)
+	if s.isKnown("a") {
+		t.Error("known after the time is over")
+	}
+	s.remember("b")
+	if len(s.known) != 1 {
+		t.Error("old entries stay in memory")
+	}
+}

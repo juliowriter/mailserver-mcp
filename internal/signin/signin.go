@@ -9,6 +9,7 @@ import (
 	"net/netip"
 	"regexp"
 	"strings"
+	"sync"
 	"time"
 
 	"golang.org/x/net/idna"
@@ -37,13 +38,40 @@ type Service struct {
 	// would show that an address isn't served here.
 	Least time.Duration
 
-	byIP, byAccount, byServer *web.Limiter
+	byIP, byAccount, byServer, byKnown *web.Limiter
+
+	mu    sync.Mutex
+	known map[string]time.Time // network and mailbox pairs, by last good sign-in
+}
+
+// knownFor is how long a network stays known for a mailbox. Only in memory.
+const knownFor = 30 * 24 * time.Hour
+
+func (s *Service) isKnown(pair string) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	at, ok := s.known[pair]
+	return ok && time.Since(at) < knownFor
+}
+
+func (s *Service) remember(pair string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.known == nil {
+		s.known = map[string]time.Time{}
+	}
+	for k, at := range s.known {
+		if time.Since(at) >= knownFor {
+			delete(s.known, k)
+		}
+	}
+	s.known[pair] = time.Now()
 }
 
 // New returns a service with the default limits.
 func New(r *servers.Registry, log *slog.Logger, check func(context.Context, *config.Server, mail.Account) error) *Service {
 	limit := func(n int) *web.Limiter { return &web.Limiter{Max: n, Window: 15 * time.Minute} }
-	return &Service{Servers: r, Log: log, Check: check, Least: 2 * time.Second, byIP: limit(10), byAccount: limit(5), byServer: limit(50)}
+	return &Service{Servers: r, Log: log, Check: check, Least: 2 * time.Second, byIP: limit(10), byAccount: limit(5), byServer: limit(50), byKnown: limit(5)}
 }
 
 // Some servers give characters such as * and % a meaning inside a login name,
@@ -67,6 +95,10 @@ func Normalize(address string) (string, bool) {
 // them, so guessing here can't get the gateway itself banned. The limit for
 // each server stops someone who tries many mailboxes from many addresses;
 // agents that are already connected don't count and keep working.
+//
+// Strangers could use up the limits of a mailbox and a server to lock people
+// out. So someone who signed in to a mailbox before from the same network has a
+// limit of their own for that mailbox. It never applies to other mailboxes.
 func (s *Service) SignIn(ctx context.Context, ip netip.Addr, address, password string) (mail.Account, error) {
 	start := time.Now()
 	acct, err := s.signIn(ctx, ip, address, password)
@@ -90,17 +122,23 @@ func (s *Service) signIn(ctx context.Context, ip netip.Addr, address, password s
 		s.fail(ctx, ip, mailbox, "too many attempts from this address")
 		return mail.Account{}, ErrTooMany
 	}
-	if ok && !s.byAccount.Take(accountKey) {
+	pair := ipKey + " " + accountKey
+	trusted := ok && s.isKnown(pair)
+	account := s.byAccount
+	if trusted {
+		account, accountKey = s.byKnown, pair
+	}
+	if ok && !account.Take(accountKey) {
 		s.fail(ctx, ip, mailbox, "too many attempts for this mailbox")
 		return mail.Account{}, ErrTooMany
 	}
-	srv, known := s.Servers.For(mailbox)
-	if !ok || !known || srv.Disabled || password == "" || len(password) > 1024 || strings.ContainsRune(password, 0) {
+	srv, served := s.Servers.For(mailbox)
+	if !ok || !served || srv.Disabled || password == "" || len(password) > 1024 || strings.ContainsRune(password, 0) {
 		s.fail(ctx, ip, mailbox, "not a mailbox served here")
 		return mail.Account{}, ErrWrong
 	}
 	serverKey := srv.Fingerprint()
-	if !s.byServer.Take(serverKey) {
+	if !trusted && !s.byServer.Take(serverKey) {
 		s.fail(ctx, ip, mailbox, "too many attempts for this mail server")
 		return mail.Account{}, ErrTooMany
 	}
@@ -111,14 +149,19 @@ func (s *Service) signIn(ctx context.Context, ip netip.Addr, address, password s
 			return mail.Account{}, ErrWrong
 		}
 		s.byIP.Undo(ipKey)
-		s.byAccount.Undo(accountKey)
-		s.byServer.Undo(serverKey)
+		account.Undo(accountKey)
+		if !trusted {
+			s.byServer.Undo(serverKey)
+		}
 		s.Log.ErrorContext(ctx, "mail server unavailable during sign-in", "error", err, "cause", errors.Unwrap(err))
 		return mail.Account{}, ErrDown
 	}
 	s.byIP.Undo(ipKey)
-	s.byAccount.Reset(accountKey)
-	s.byServer.Undo(serverKey)
+	account.Reset(accountKey)
+	if !trusted {
+		s.byServer.Undo(serverKey)
+	}
+	s.remember(pair)
 	return acct, nil
 }
 

@@ -64,3 +64,29 @@ func TestCheck(t *testing.T) {
 		t.Error(err, s.Recipients)
 	}
 }
+
+func TestPoliciesCheck(t *testing.T) {
+	good := func() Policies {
+		return Policies{Global: Global{Locked: []string{Fields[0]}}, Domains: map[string]Settings{"example.com": {}}, Mailboxes: map[string]Settings{"a@example.com": {}}}
+	}
+	ok := good()
+	if err := ok.Check(); err != nil {
+		t.Fatal(err)
+	}
+	bad := Settings{Mode: p(Mode("anything"))}
+	for name, change := range map[string]func(*Policies){
+		"global mode":     func(x *Policies) { x.Global.Settings = bad },
+		"unknown lock":    func(x *Policies) { x.Global.Locked = []string{"nothing"} },
+		"domain mode":     func(x *Policies) { x.Domains["example.com"] = bad },
+		"domain in caps":  func(x *Policies) { x.Domains["Example.org"] = Settings{} },
+		"mailbox mode":    func(x *Policies) { x.Mailboxes["a@example.com"] = bad },
+		"mailbox in caps": func(x *Policies) { x.Mailboxes["B@example.com"] = Settings{} },
+		"not a mailbox":   func(x *Policies) { x.Mailboxes["example.com"] = Settings{} },
+	} {
+		x := good()
+		change(&x)
+		if x.Check() == nil {
+			t.Errorf("%s was accepted", name)
+		}
+	}
+}

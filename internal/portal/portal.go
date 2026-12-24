@@ -176,6 +176,13 @@ func (p *Portal) login(w http.ResponseWriter, r *http.Request) {
 		p.Pages.Say(w, http.StatusInternalServerError, web.Message{Heading: "That didn't work", Text: "Something went wrong. Try again later."})
 		return
 	}
+	if old := p.cookie().Get(r); old != "" { // this browser's earlier session
+		h := vault.Hash(old)
+		if err := p.Store.EndPortalSession(r.Context(), h); err != nil {
+			p.Log.ErrorContext(r.Context(), "end session", "error", err)
+		}
+		p.Close(SessionKey(h))
+	}
 	p.cookie().Set(w, token, sessionLife)
 	http.Redirect(w, r, next, http.StatusSeeOther) //nolint:gosec // SafePath keeps next on this site
 }

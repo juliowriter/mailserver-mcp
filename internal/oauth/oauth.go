@@ -309,7 +309,7 @@ type consentPage struct {
 }
 
 func (s *Server) consent(w http.ResponseWriter, status int, req *request, q url.Values, email, problem string, ticked []string) {
-	p := consentPage{Title: "Connect " + req.client.Name, ClientName: req.client.Name, Email: email, Error: problem, Params: map[string]string{}}
+	p := consentPage{Title: "Connect an app", ClientName: req.client.Name, Email: email, Error: problem, Params: map[string]string{}}
 	if req.client.Kind == store.KindMetadata {
 		if u, err := url.Parse(req.client.ID); err == nil {
 			p.ClientHost = u.Host
@@ -523,6 +523,10 @@ func (s *Server) issue(ctx context.Context, g *store.Grant, key, replaced []byte
 	err := s.Store.AddTokens(ctx, g.ID, replaced, RetryWindow,
 		store.Token{Hash: vault.Hash(access), Kind: store.Access, Wrapped: s.Vault.Wrap(access, key, g.ID), ExpiresAt: now.Add(accessLife)},
 		store.Token{Hash: vault.Hash(refresh), Kind: store.Refresh, Wrapped: s.Vault.Wrap(refresh, key, g.ID), ExpiresAt: now.Add(refreshLife)})
+	if errors.Is(err, store.ErrReused) {
+		s.end(ctx, g, "refresh token used twice")
+		return 0, nil, errGrant
+	}
 	if errors.Is(err, store.ErrNotFound) {
 		return 0, nil, errGrant
 	}
