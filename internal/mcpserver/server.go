@@ -4,6 +4,7 @@ package mcpserver
 
 import (
 	"context"
+	"errors"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
@@ -22,7 +23,15 @@ var schemas = mcp.NewSchemaCache()
 // New returns a server for one caller, with the tools policy allows.
 func New(ctx context.Context, gate *policy.Gate, caller policy.Caller, version string) (*mcp.Server, error) {
 	allowed, err := gate.Allowed(ctx, caller)
-	if err != nil {
+	var stopped *mail.Error
+	if errors.As(err, &stopped) {
+		// Agents are paused or blocked. Show the tools anyway: each call then
+		// explains why it can't run.
+		allowed = map[string]bool{}
+		for tool := range policy.ToolScopes {
+			allowed[tool] = true
+		}
+	} else if err != nil {
 		return nil, err
 	}
 	s := mcp.NewServer(&mcp.Implementation{Name: "mailserver-mcp", Title: "Mailbox", Version: version}, &mcp.ServerOptions{

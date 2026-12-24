@@ -17,8 +17,11 @@ const usage = `mailserver-mcp connects AI agents to mailboxes on your mail serve
 
 Usage: mailserver-mcp <command> [options]
 
+  serve     run the service for a whole mail server
   stdio     serve one mailbox to a local agent; credentials come from the environment
   check     test DNS, TLS, IMAP and SMTP, and explain what is wrong
+  grants    list or revoke connected agents
+  backup    copy the database while the service runs
   version   show the version
 
 Run "mailserver-mcp <command> -h" for a command's options.
@@ -26,7 +29,9 @@ Run "mailserver-mcp <command> -h" for a command's options.
 
 type command func(ctx context.Context, args []string) error
 
-var commands = map[string]command{"stdio": runStdio, "check": runCheck, "version": runVersion}
+var commands = map[string]command{
+	"serve": runServe, "stdio": runStdio, "check": runCheck, "grants": runGrants, "backup": runBackup, "version": runVersion,
+}
 
 // errReported means the command already told the user what went wrong.
 var errReported = errors.New("failed")

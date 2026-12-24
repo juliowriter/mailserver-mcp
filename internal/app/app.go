@@ -1,0 +1,323 @@
+// Package app puts the HTTP service together.
+package app
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"log/slog"
+	"net"
+	"net/http"
+	"net/netip"
+	"net/url"
+	"os"
+	"slices"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/modelcontextprotocol/go-sdk/auth"
+	"github.com/modelcontextprotocol/go-sdk/mcp"
+
+	"github.com/juliowriter/mailserver-mcp/internal/config"
+	"github.com/juliowriter/mailserver-mcp/internal/mail"
+	"github.com/juliowriter/mailserver-mcp/internal/mail/imap"
+	"github.com/juliowriter/mailserver-mcp/internal/mail/smtp"
+	"github.com/juliowriter/mailserver-mcp/internal/mcpserver"
+	"github.com/juliowriter/mailserver-mcp/internal/oauth"
+	"github.com/juliowriter/mailserver-mcp/internal/policy"
+	"github.com/juliowriter/mailserver-mcp/internal/signin"
+	"github.com/juliowriter/mailserver-mcp/internal/store"
+	"github.com/juliowriter/mailserver-mcp/internal/vault"
+	"github.com/juliowriter/mailserver-mcp/internal/web"
+)
+
+const maxRequest = 16 << 20 // room for 10 MB of files in base64
+
+// App is a running gateway.
+type App struct {
+	cfg     *config.Config
+	log     *slog.Logger
+	version string
+	Store   *store.Store
+	vault   *vault.Vault
+	pool    *imap.Pool
+	pages   *web.Pages
+	OAuth   *oauth.Server
+	signin  *signin.Service
+	rules   policy.Rules
+	ids     []byte
+	marks   []byte
+	sizes   sync.Map // *config.Server -> sizeEntry
+	host    string
+	handler http.Handler
+}
+
+type sizeEntry struct {
+	n  int64
+	at time.Time
+}
+
+// New opens the data directory and prepares every endpoint.
+func New(ctx context.Context, cfg *config.Config, log *slog.Logger, version string) (*App, error) {
+	if err := os.MkdirAll(cfg.DataDir, 0o700); err != nil {
+		return nil, fmt.Errorf("data_dir: %w", err)
+	}
+	v, err := vault.Load(cfg.DataDir)
+	if err != nil {
+		return nil, err
+	}
+	st, err := store.Open(ctx, cfg.DataDir)
+	if err != nil {
+		return nil, err
+	}
+	pages, err := web.NewPages(log)
+	if err != nil {
+		return nil, errors.Join(err, st.Close())
+	}
+	u, err := url.Parse(cfg.PublicURL)
+	if err != nil {
+		return nil, errors.Join(err, st.Close())
+	}
+	a := &App{cfg: cfg, log: log, version: version, Store: st, vault: v, pool: imap.NewPool(), pages: pages, host: u.Host,
+		ids: v.Subkey("message-ids"), marks: v.Subkey("draft-marks"), signin: signin.New(cfg, log, imap.Login),
+		rules: policy.Static{Mode: policy.DraftsOnly, Scopes: policy.AllScopes, MaxRecipients: 10, SendsPerHour: 20}}
+	a.OAuth = &oauth.Server{Store: st, Vault: v, Pages: pages, SignIn: a.signin, Log: log, PublicURL: cfg.PublicURL,
+		Registration: cfg.OAuth.AllowDynamicRegistration, ClientIP: a.clientIP, Revoked: a.pool.CloseKey}
+	a.OAuth.Init()
+	a.handler = a.routes(strings.HasPrefix(cfg.PublicURL, "https:"))
+	return a, nil
+}
+
+// Close stops background work and closes the database.
+func (a *App) Close() error {
+	a.pool.Close()
+	return a.Store.Close()
+}
+
+// Handler serves everything.
+func (a *App) Handler() http.Handler { return a.handler }
+
+func (a *App) clientIP(r *http.Request) netip.Addr { return web.ClientIP(a.cfg, r) }
+
+func (a *App) routes(https bool) http.Handler {
+	mux, pages := http.NewServeMux(), http.NewServeMux()
+	a.OAuth.Routes(mux, pages)
+	pages.Handle("GET /static/", web.Static())
+	pages.HandleFunc("GET /{$}", func(w http.ResponseWriter, _ *http.Request) {
+		a.pages.Say(w, http.StatusOK, web.Message{Title: "Mailserver MCP", Heading: "Connect an AI agent to your mailbox",
+			Text: "In your AI app, add a custom connector with this address: " + a.OAuth.Resource()})
+	})
+	pages.HandleFunc("/", func(w http.ResponseWriter, _ *http.Request) {
+		a.pages.Say(w, http.StatusNotFound, web.Message{Heading: "Page not found", Text: "Check the address and try again."})
+	})
+	mux.Handle("/", web.Secure(https, pages))
+	mux.Handle("/mcp", a.mcp())
+
+	top := http.NewServeMux()
+	top.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) { _, _ = io.WriteString(w, "ok\n") })
+	top.Handle("/", a.onlyHost(mux))
+	return a.recoverer(top)
+}
+
+// onlyHost refuses requests for other names, which defeats DNS rebinding.
+func (a *App) onlyHost(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if !strings.EqualFold(r.Host, a.host) {
+			http.Error(w, "This server answers only at its own address.", http.StatusMisdirectedRequest)
+			return
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
+func (a *App) recoverer(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		defer func() {
+			if e := recover(); e != nil {
+				if e == http.ErrAbortHandler { //nolint:errorlint // a sentinel, compared as documented
+					panic(e)
+				}
+				a.log.Error("request crashed", "path", r.URL.Path, "panic", fmt.Sprint(e))
+				http.Error(w, "Something went wrong.", http.StatusInternalServerError)
+			}
+		}()
+		next.ServeHTTP(w, r)
+	})
+}
+
+func (a *App) mcp() http.Handler {
+	h := mcp.NewStreamableHTTPHandler(a.server, &mcp.StreamableHTTPOptions{
+		Stateless: true, JSONResponse: true, Logger: a.log, MaxRequestBodyBytes: maxRequest,
+		// onlyHost does this check. The built-in one would refuse every
+		// request that comes through a proxy on the same machine.
+		DisableLocalhostProtection: true,
+	})
+	checked := auth.RequireBearerToken(a.OAuth.Verify, &auth.RequireBearerTokenOptions{ResourceMetadataURL: a.OAuth.MetadataURL()})(a.scopes(h))
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Authorization") == "" {
+			a.challenge(w, http.StatusUnauthorized, "", policy.ScopeRead)
+			return
+		}
+		r.Body = http.MaxBytesReader(w, r.Body, maxRequest)
+		checked.ServeHTTP(w, r)
+	})
+}
+
+func (a *App) challenge(w http.ResponseWriter, status int, code, scope string) {
+	v := fmt.Sprintf("Bearer resource_metadata=%q, scope=%q", a.OAuth.MetadataURL(), scope)
+	if code != "" {
+		v += fmt.Sprintf(", error=%q", code)
+	}
+	w.Header().Set("WWW-Authenticate", v)
+	http.Error(w, http.StatusText(status), status)
+}
+
+// scopes answers 403 when a tool needs a scope the user hasn't granted, so
+// that clients can ask for it. The policy gate checks again.
+func (a *App) scopes(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost {
+			next.ServeHTTP(w, r)
+			return
+		}
+		body, err := io.ReadAll(r.Body)
+		if err != nil {
+			http.Error(w, "Request too large", http.StatusRequestEntityTooLarge)
+			return
+		}
+		r.Body = io.NopCloser(bytes.NewReader(body))
+		var m struct {
+			Method string `json:"method"`
+			Params struct {
+				Name string `json:"name"`
+			} `json:"params"`
+		}
+		id, ok := oauth.FromContext(r.Context())
+		if ok && json.Unmarshal(body, &m) == nil && m.Method == "tools/call" {
+			need := policy.ToolScopes[m.Params.Name]
+			if need != "" && !slices.Contains(id.Caller.Scopes, need) {
+				allowed, err := (&policy.Gate{Rules: a.rules}).Allowed(r.Context(), id.Caller)
+				if err == nil && allowed[m.Params.Name] {
+					a.challenge(w, http.StatusForbidden, "insufficient_scope", strings.Join(append(slices.Clone(id.Caller.Scopes), need), " "))
+					return
+				}
+			}
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
+// server builds the tools for one request.
+func (a *App) server(r *http.Request) *mcp.Server {
+	id, ok := oauth.FromContext(r.Context())
+	if !ok {
+		return nil
+	}
+	s, err := mcpserver.New(r.Context(), a.gate(id), id.Caller, a.version)
+	if err != nil {
+		a.log.Error("build tools", "error", err)
+		return nil
+	}
+	return s
+}
+
+func (a *App) gate(id *oauth.Identity) *policy.Gate {
+	return &policy.Gate{
+		Rules: a.rules, Log: a.log,
+		Open: func(_ context.Context, c policy.Caller) (*policy.Access, error) {
+			srv, ok := a.cfg.ServerFor(c.Mailbox)
+			if !ok {
+				return nil, policy.ErrNotAllow
+			}
+			return &policy.Access{
+				Box: a.pool.Mailbox(c.Grant, srv, id.Account()), IDs: mail.NewIDs(a.ids, c.Mailbox), MarkKey: a.marks,
+				Address: mail.Address{Email: c.Mailbox}, MaxMessage: func(ctx context.Context) int64 { return a.maxMessage(ctx, srv) },
+			}, nil
+		},
+		Rejected: func(ctx context.Context, c policy.Caller) {
+			if err := a.OAuth.End(context.WithoutCancel(ctx), c.Grant, "mail password changed"); err != nil {
+				a.log.Error("revoke grant", "error", err)
+			}
+		},
+	}
+}
+
+// maxMessage asks a server for its size limit once an hour.
+func (a *App) maxMessage(ctx context.Context, srv *config.Server) int64 {
+	if e, ok := a.sizes.Load(srv); ok && time.Since(e.(sizeEntry).at) < time.Hour {
+		return e.(sizeEntry).n
+	}
+	n, err := (&smtp.Sender{Server: srv}).MaxSize(ctx)
+	if err != nil {
+		a.log.Warn("read message size limit", "error", errors.Unwrap(err))
+		return 0
+	}
+	a.sizes.Store(srv, sizeEntry{n, time.Now()})
+	return n
+}
+
+// Run listens until ctx ends.
+func (a *App) Run(ctx context.Context) error {
+	srv := &http.Server{Handler: a.handler, ReadHeaderTimeout: 10 * time.Second, ReadTimeout: 2 * time.Minute, WriteTimeout: 5 * time.Minute,
+		IdleTimeout: 2 * time.Minute, MaxHeaderBytes: 64 << 10, ErrorLog: slog.NewLogLogger(a.log.Handler(), slog.LevelDebug)}
+	l, err := (&net.ListenConfig{}).Listen(ctx, "tcp", a.cfg.Listen)
+	if err != nil {
+		return err
+	}
+	a.log.Info("listening", "address", a.cfg.Listen, "url", a.cfg.PublicURL, "version", a.version)
+	done := make(chan error, 1)
+	go func() { done <- srv.Serve(l) }()
+	go a.maintain(ctx)
+	select {
+	case err := <-done:
+		return err
+	case <-ctx.Done():
+	}
+	a.log.Info("stopping")
+	stop, cancel := context.WithTimeout(context.WithoutCancel(ctx), 20*time.Second)
+	defer cancel()
+	return srv.Shutdown(stop)
+}
+
+// maintain removes expired secrets and notices grants that the command line
+// revoked.
+func (a *App) maintain(ctx context.Context) {
+	fast, slow := time.NewTicker(2*time.Second), time.NewTicker(15*time.Second)
+	defer fast.Stop()
+	defer slow.Stop()
+	since := a.Store.Now()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-fast.C:
+			now := a.Store.Now()
+			ids, err := a.Store.RevokedSince(ctx, since)
+			if err != nil {
+				a.log.Error("look for revoked grants", "error", err)
+				continue
+			}
+			since = now
+			for _, id := range ids {
+				a.pool.CloseKey(id)
+			}
+		case <-slow.C:
+			if err := a.Maintain(ctx); err != nil && ctx.Err() == nil {
+				a.log.Error("clean up", "error", err)
+			}
+		}
+	}
+}
+
+// Maintain runs one round of cleaning up.
+func (a *App) Maintain(ctx context.Context) error {
+	ended, err := a.Store.Cleanup(ctx, oauth.RetryWindow)
+	for _, id := range ended {
+		a.pool.CloseKey(id)
+	}
+	return err
+}

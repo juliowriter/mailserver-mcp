@@ -21,8 +21,11 @@ case "$kind" in
 esac
 trap 'code=$?; [ $code -eq 0 ] || docker logs "$name" 2>&1 | tail -60; docker rm -f "$name" >/dev/null 2>&1 || true' EXIT
 
-for _ in $(seq 30); do
-  openssl s_client -connect 127.0.0.1:2993 -CAfile "$certs/cert.pem" </dev/null >/dev/null 2>&1 && break
+# Both services must complete a TLS handshake before the tests start.
+ready() { openssl s_client "$@" -CAfile "$certs/cert.pem" </dev/null 2>/dev/null | grep -q 'BEGIN CERTIFICATE'; }
+for i in $(seq 40); do
+  ready -connect 127.0.0.1:2993 && ready -connect 127.0.0.1:2587 -starttls smtp && break
+  [ "$i" -lt 40 ] || { echo "$kind did not start" >&2; exit 1; }
   sleep 1
 done
 cd ../..
