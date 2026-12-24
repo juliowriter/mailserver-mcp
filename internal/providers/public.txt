@@ -1,8 +1,16 @@
 # Domains where anyone can open a mailbox. A server for one of these needs a
 # list of addresses, or every customer of that provider could sign in.
+123mail.org
+airpost.net
 aol.com
+eml.cc
 fastmail.com
+fastmail.de
 fastmail.fm
+fastmail.fr
+fastmail.net
+fastmail.org
+fastmail.us
 gmail.com
 gmx.at
 gmx.ch
@@ -18,6 +26,7 @@ hotmail.es
 hotmail.fr
 hotmail.it
 icloud.com
+imap.cc
 libero.it
 live.com
 mac.com

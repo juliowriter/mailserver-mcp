@@ -18,10 +18,13 @@ What the gateway is designed to withstand:
 | A stolen database, even with the server key | Mailbox passwords are encrypted with keys that also need a token only the client holds |
 | One user reaching another's mail | Tokens open one mailbox; message IDs are signed for one mailbox |
 | A curious admin | The dashboard has no route to message content |
-| Using the login page to guess passwords or probe hosts | Attempts are limited by address and account; mail hosts are fixed by the admin |
+| Using the login page to guess passwords or probe hosts | Attempts are limited by address, mailbox and mail server. Only owners can add mail hosts, with their passkey |
+| Pointing a mail server at another host to collect passwords | A saved password can't be decrypted for another host, port or TLS mode. Changing one ends all access |
+| Strangers with a mailbox at the same provider | Public mail domains need a list of allowed addresses |
 
 ## Known limits
 
+- **An owner can add a mail server that collects the passwords of people who sign in to it.** Give that role only to people you would trust with the mail server itself.
 - **An attacker who controls the running process can capture passwords as they are used.** Encryption at rest doesn't help against that.
 - Anyone holding a valid token has the access that token grants until it expires or is revoked.
 - Text a sender hides with unusual CSS may still reach the agent.

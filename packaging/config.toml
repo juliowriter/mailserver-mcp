@@ -8,7 +8,8 @@ data_dir   = "/var/lib/mailserver-mcp"
 # Addresses of reverse proxies whose X-Forwarded-For header can be trusted.
 trusted_proxies = ["127.0.0.1", "::1"]
 
-# Add one [[server]] block for each mail server.
+# Add one [[server]] block for each mail server you run. If your mail is at a
+# provider, delete the block and add the provider in the dashboard.
 [[server]]
 domains   = ["example.com"]        # or ["*"] for every domain on this server
 imap_host = "mail.example.com"

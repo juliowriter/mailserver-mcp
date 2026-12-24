@@ -74,6 +74,12 @@ func TestDetect(t *testing.T) {
 	if f := Detect(ctx, fake{mx: []string{"MX1.PrivateEmail.com."}}, "example.com"); len(f.Presets) != 1 || f.Presets[0].ID != "namecheap-privateemail" {
 		t.Errorf("Namecheap: %+v", f)
 	}
+	for host, want := range map[string]string{"in1-smtp.messagingengine.com.": "fastmail", "mx2.zoho.com.": "zoho-us", "mx.zoho.eu.": "", "mxext1.mailbox.org.": "mailbox-org", "mx3.mail.ovh.net.": "ovhcloud-eu", "mx00.ionos.co.uk.": "ionos-uk", "aspmx1.migadu.com.": "migadu", "mx1.hostinger.com.": "hostinger"} {
+		f := Detect(ctx, fake{mx: []string{host}}, "example.com")
+		if (want == "" && f.Presets != nil) || (want != "" && (len(f.Presets) != 1 || f.Presets[0].ID != want)) {
+			t.Errorf("%s: %+v", host, f.Presets)
+		}
+	}
 	for host, want := range map[string]string{"aspmx.l.google.com.": "Google", "example-com.mail.protection.outlook.com.": "Microsoft", "mx.evilprivateemail.com.": "", "privateemail.com.evil.example.": ""} {
 		if f := Detect(ctx, fake{mx: []string{host}}, "example.com"); f.Unsupported != want || f.Presets != nil {
 			t.Errorf("%s: %+v", host, f)

@@ -4,7 +4,7 @@
 
 > **Pre-release.** Every planned feature is in, but the login and encryption code has not had an outside review yet. Try it with test mailboxes, and wait for 1.0 before opening it to real users.
 
-Mailserver MCP is a single Go binary that a mail admin installs next to any standard IMAP and SMTP server. Users sign in with the mailbox password they already have. Agents such as Claude and ChatGPT connect over the [Model Context Protocol](https://modelcontextprotocol.io) and only ever receive a token.
+Mailserver MCP is a single Go binary for any standard IMAP and SMTP server: your own, or one at a mail provider. Users sign in with the mailbox password they already have. Agents such as Claude and ChatGPT connect over the [Model Context Protocol](https://modelcontextprotocol.io) and only ever receive a token.
 
 - **An agent can't send mail unless the admin and the user both allow it.** Drafts only is the default.
 - **An agent can never permanently delete mail.** There is no tool for it.
@@ -25,11 +25,13 @@ You need a Linux server, a name such as `mcp.example.com` pointing to it, and a 
    sudo dnf install ./mailserver-mcp_*_linux_amd64.rpm    # Fedora, RHEL, AlmaLinux
    ```
 
-2. Set your address and mail server in `/etc/mailserver-mcp/config.toml`, then test them. `check` says what is wrong and how to fix it:
+2. Set your address in `/etc/mailserver-mcp/config.toml`. If you run the mail server yourself, set it there too and test it. `check` says what is wrong and how to fix it:
 
    ```bash
    sudo -u mailserver-mcp mailserver-mcp check
    ```
+
+   If your mail is at a provider, remove the `[[server]]` block. You add the provider in the dashboard after step 4.
 
 3. Put HTTPS in front. With nginx, start from [this example](packaging/nginx/mailserver-mcp.conf). With Caddy, one line is enough: `caddy reverse-proxy --from mcp.example.com --to 127.0.0.1:8090`.
 
@@ -42,7 +44,13 @@ You need a Linux server, a name such as `mcp.example.com` pointing to it, and a 
 
 Docker users can start from [this Compose file](packaging/docker/compose.yaml), which includes automatic HTTPS.
 
-**If you run fail2ban, exempt the gateway's address in your IMAP and SMTP jails.** Every user's login reaches the mail server from that one address.
+**If you run fail2ban on your own mail server, exempt the gateway's address in your IMAP and SMTP jails.** Every user's login reaches the mail server from that one address.
+
+### Mail at a provider
+
+In the dashboard, open **Mail servers**, add your domain and run the test. For these providers the settings are filled in for you: Fastmail, Hostinger, IONOS (US, UK, Germany), mailbox.org, Migadu, Namecheap Private Email, OVHcloud and Zoho Mail (US, paid). Any other provider with IMAP and SMTP over TLS works too; you enter the host names yourself.
+
+Gmail and Outlook don't accept mail passwords from apps like this one. Use their own connectors in your AI app.
 
 ## Connect an agent
 
