@@ -1,0 +1,15 @@
+version: "2"
+linters:
+  enable: [bodyclose, errorlint, gosec, misspell, noctx, sqlclosecheck, rowserrcheck]
+  settings:
+    gosec:
+      excludes: [G104]
+    errcheck:
+      exclude-functions: [(io.Closer).Close, fmt.Fprintf, fmt.Fprintln, fmt.Fprint]
+  exclusions:
+    presets: [std-error-handling, common-false-positives]
+    rules:
+      - path: _test\.go
+        linters: [gosec, noctx, errcheck]
+formatters:
+  enable: [gofmt]
