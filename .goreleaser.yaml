@@ -1,0 +1,62 @@
+version: 2
+project_name: mailserver-mcp
+builds:
+  - main: ./cmd/mailserver-mcp
+    env: [CGO_ENABLED=0]
+    goos: [linux, darwin]
+    goarch: [amd64, arm64]
+    flags: [-trimpath]
+    ldflags: ["-s -w -X main.version={{ .Version }}"]
+    mod_timestamp: "{{ .CommitTimestamp }}"
+archives:
+  - formats: [tar.gz]
+    files: [LICENSE, README.md, SECURITY.md, packaging/config.toml, packaging/systemd/*, packaging/nginx/*, packaging/fail2ban/*]
+  - id: plugin
+    meta: true
+    formats: [tar.gz]
+    name_template: "snappymail-plugin-{{ .Version }}"
+    files: [{ src: plugins/snappymail/mailserver-mcp/**, strip_parent: false }]
+nfpms:
+  - formats: [deb, rpm]
+    vendor: Julio Rocha
+    maintainer: Julio Rocha <19321811+juliowriter@users.noreply.github.com>
+    homepage: https://github.com/juliowriter/mailserver-mcp
+    description: Lets users of a mail server connect AI agents to their own mailbox.
+    license: Apache-2.0
+    section: mail
+    bindir: /usr/bin
+    recommends: [ca-certificates]
+    overrides:
+      deb: { dependencies: [passwd] }
+      rpm: { dependencies: [shadow-utils] }
+    contents:
+      - { src: packaging/config.toml, dst: /etc/mailserver-mcp/config.toml, type: config|noreplace, file_info: { mode: 0640 } }
+      - { src: packaging/systemd/mailserver-mcp.service, dst: /usr/lib/systemd/system/mailserver-mcp.service }
+      - { src: packaging/nginx/mailserver-mcp.conf, dst: /usr/share/doc/mailserver-mcp/nginx.conf }
+      - { src: packaging/fail2ban/filter.conf, dst: /etc/fail2ban/filter.d/mailserver-mcp.conf, type: config|noreplace }
+      - { src: packaging/fail2ban/jail.conf, dst: /etc/fail2ban/jail.d/mailserver-mcp.conf, type: config|noreplace }
+      - { src: LICENSE, dst: /usr/share/doc/mailserver-mcp/LICENSE }
+    scripts:
+      preinstall: packaging/scripts/preinstall.sh
+      postinstall: packaging/scripts/postinstall.sh
+      preremove: packaging/scripts/preremove.sh
+dockers_v2:
+  - images: [ghcr.io/juliowriter/mailserver-mcp]
+    tags: ["{{ .Version }}", "{{ if not .Prerelease }}latest{{ end }}"]
+    dockerfile: packaging/docker/Dockerfile
+    platforms: [linux/amd64, linux/arm64]
+    labels:
+      org.opencontainers.image.source: https://github.com/juliowriter/mailserver-mcp
+      org.opencontainers.image.version: "{{ .Version }}"
+      org.opencontainers.image.licenses: Apache-2.0
+checksum: { name_template: checksums.txt }
+sboms: [{ artifacts: archive }]
+signs:
+  - cmd: cosign
+    artifacts: checksum
+    signature: "${artifact}.sigstore.json"
+    args: [sign-blob, "--bundle=${signature}", "${artifact}", --yes]
+release:
+  prerelease: auto
+  mode: keep-existing
+changelog: { disable: true }

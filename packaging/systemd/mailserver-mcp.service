@@ -1,0 +1,44 @@
+[Unit]
+Description=Mailserver MCP
+Documentation=https://github.com/juliowriter/mailserver-mcp
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=mailserver-mcp
+Group=mailserver-mcp
+ExecStart=/usr/bin/mailserver-mcp serve
+Restart=on-failure
+RestartSec=5
+StateDirectory=mailserver-mcp
+StateDirectoryMode=0700
+UMask=0077
+MemoryMax=512M
+
+CapabilityBoundingSet=
+NoNewPrivileges=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+PrivateDevices=yes
+PrivateTmp=yes
+ProtectClock=yes
+ProtectControlGroups=yes
+ProtectHome=yes
+ProtectHostname=yes
+ProtectKernelLogs=yes
+ProtectKernelModules=yes
+ProtectKernelTunables=yes
+ProtectProc=invisible
+ProtectSystem=strict
+RemoveIPC=yes
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallFilter=~@privileged @resources
+SystemCallErrorNumber=EPERM
+
+[Install]
+WantedBy=multi-user.target
