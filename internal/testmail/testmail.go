@@ -77,7 +77,7 @@ func Start(t testing.TB, o Options) *Server {
 		},
 		Caps: caps, TLSConfig: tc, Logger: log.New(io.Discard, "", 0),
 	})
-	il, err := net.Listen("tcp", "127.0.0.1:0")
+	il, err := (&net.ListenConfig{}).Listen(t.Context(), "tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -87,7 +87,7 @@ func Start(t testing.TB, o Options) *Server {
 	ss := smtp.NewServer(smtp.BackendFunc(func(*smtp.Conn) (smtp.Session, error) { return &smtpSession{s: s}, nil }))
 	ss.Domain, ss.TLSConfig, ss.MaxMessageBytes = "localhost", tc, o.MaxSize
 	ss.ErrorLog = log.New(io.Discard, "", 0)
-	sl, err := net.Listen("tcp", "127.0.0.1:0")
+	sl, err := (&net.ListenConfig{}).Listen(t.Context(), "tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
 	}

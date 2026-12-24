@@ -327,7 +327,8 @@ func (w *textWriter) link(n *html.Node, start int) {
 	href, _ := attr(n, "href")
 	href = strings.TrimSpace(href)
 	low := strings.ToLower(href)
-	if w.b.Len() == start || !(strings.HasPrefix(low, "http://") || strings.HasPrefix(low, "https://")) || len(href) > 500 {
+	web := strings.HasPrefix(low, "http://") || strings.HasPrefix(low, "https://")
+	if w.b.Len() == start || !web || len(href) > 500 {
 		return
 	}
 	if shown := strings.TrimSpace(w.b.String()[start:]); shown != href {
@@ -339,9 +340,6 @@ func (w *textWriter) link(n *html.Node, start int) {
 func Slice(s string, offset, limit int) (part string, total int) {
 	total = utf8.RuneCountInString(s)
 	if offset < 0 || offset >= total {
-		if offset == 0 {
-			return "", total
-		}
 		return "", total
 	}
 	if offset == 0 && total <= limit {
