@@ -20,9 +20,9 @@ import (
 
 // Errors with text for the person signing in.
 var (
-	ErrWrong   = errors.New("That address and password didn't work.") //nolint:staticcheck // shown on a page
-	ErrTooMany = errors.New("Too many attempts. Wait 15 minutes and try again.")
-	ErrDown    = errors.New("The mail server isn't answering right now. Try again in a few minutes.")
+	ErrWrong   = errors.New("That address and password didn't work.")                                 //nolint:staticcheck // shown on a page
+	ErrTooMany = errors.New("Too many attempts. Wait 15 minutes and try again.")                      //nolint:staticcheck // same
+	ErrDown    = errors.New("The mail server isn't answering right now. Try again in a few minutes.") //nolint:staticcheck // same
 )
 
 // Service signs people in.

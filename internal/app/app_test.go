@@ -514,17 +514,27 @@ func TestNothingSecretIsStored(t *testing.T) {
 	}
 }
 
+func status(t *testing.T, r *http.Request) int {
+	t.Helper()
+	res, err := http.DefaultClient.Do(r)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer res.Body.Close()
+	return res.StatusCode
+}
+
 func TestOtherHostsAndSites(t *testing.T) {
 	e := setup(t)
 	req, _ := http.NewRequest(http.MethodGet, e.web.URL+"/", nil)
 	req.Host = "attacker.example"
-	if res, err := http.DefaultClient.Do(req); err != nil || res.StatusCode != http.StatusMisdirectedRequest {
-		t.Error("another host name was served", err)
+	if got := status(t, req); got != http.StatusMisdirectedRequest {
+		t.Error("another host name was served", got)
 	}
 	req, _ = http.NewRequest(http.MethodPost, e.web.URL+"/authorize", strings.NewReader("a=b"))
 	req.Header.Set("Sec-Fetch-Site", "cross-site")
-	if res, err := http.DefaultClient.Do(req); err != nil || res.StatusCode != http.StatusForbidden {
-		t.Error("a form from another site was accepted", err)
+	if got := status(t, req); got != http.StatusForbidden {
+		t.Error("a form from another site was accepted", got)
 	}
 	if id := e.register("javascript:alert(1)"); id != "" {
 		t.Error("a script redirect was registered")
