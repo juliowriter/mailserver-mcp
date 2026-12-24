@@ -43,7 +43,7 @@ func openStore(ctx context.Context, path string) (*store.Store, error) {
 	if err != nil {
 		return nil, err
 	}
-	if _, err := os.Stat(cfg.DataDir + "/mailserver-mcp.db"); err != nil {
+	if _, err := os.Stat(cfg.DataDir + "/mailserver-mcp.db"); err != nil { //nolint:gosec // the admin names the config file
 		if errors.Is(err, fs.ErrNotExist) {
 			return nil, fmt.Errorf("no database in %s; start the service once first", cfg.DataDir)
 		}

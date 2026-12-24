@@ -106,13 +106,13 @@ func (s *Server) client(ctx context.Context, id string) (*store.Client, error) {
 }
 
 func (s *Server) fetch(ctx context.Context, id string) (*metadata, error) {
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, id, nil)
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, id, nil) //nolint:gosec // fetching this URL is the feature; newFetcher blocks internal addresses
 	if err != nil {
 		return nil, err
 	}
 	req.Header.Set("Accept", "application/json")
 	req.Header.Set("User-Agent", "mailserver-mcp")
-	res, err := s.fetcher.Do(req)
+	res, err := s.fetcher.Do(req) //nolint:gosec // see above
 	if err != nil {
 		return nil, err
 	}

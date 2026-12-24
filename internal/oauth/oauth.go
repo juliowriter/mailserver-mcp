@@ -261,7 +261,7 @@ func (s *Server) sendBack(w http.ResponseWriter, r *http.Request, req *request, 
 	}
 	u.RawQuery = q.Encode()
 	w.Header().Set("Cache-Control", "no-store")
-	http.Redirect(w, r, u.String(), http.StatusSeeOther)
+	http.Redirect(w, r, u.String(), http.StatusSeeOther) //nolint:gosec // parse checked it against the client's registered addresses
 }
 
 // begin runs the checks both consent handlers share. It returns nil after it
